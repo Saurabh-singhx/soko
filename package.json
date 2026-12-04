@@ -29,6 +29,7 @@
     "test:scanning": "node tests/test_device_scanning_edge_cases.js && node tests/test_device_scanning_live.js",
     "test:island": "node tests/test_idle_and_agent_completion.js",
     "test:workspace": "node tests/test_workspace_resolution.js",
+    "test:autostart": "node tests/test_autostart.js",
     "test:display": "node tests/test_display_and_updater.js",
     "test:audio": "node tests/test_audio_and_resilience.js",
     "test:all": "node packages/security/tests/crypto_unit.test.js && node tests/test_crypto_e2ee.js && node tests/test_character_system.js && node tests/test_security.js && node scripts/middleware/tests/middleware_unit.test.js && node tests/test_middleware_pipeline.js && node tests/test_discovery.js && node tests/test_universal_qr.js && node tests/test_device_scanning_edge_cases.js && node tests/test_workspace_resolution.js && node tests/test_display_and_updater.js && node tests/test_audio_and_resilience.js && node tests/test_idle_and_agent_completion.js && node tests/test_integration.js && node packages/agent-remote/tests/agent_remote.test.js && node tests/test_agent_remote_integration.js && node tests/test_swarm_visualizer.js && node tests/test_agent_activity.js",

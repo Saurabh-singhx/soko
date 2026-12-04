@@ -204,6 +204,30 @@ async function main() {
     assert.equal(history.cursor, fs.statSync(file).size);
     assert(history.turns.some(turn => turn.responses.includes('Stream fixed')));
   });
+  await test('Codex commentary and actions reach activity cards in order during a running turn', async () => {
+    const file = write('codex/rollout-progress.jsonl', [
+      ...codex('progress', '/work/app'),
+      { timestamp: '2026-12-04T10:00:01Z', type: 'event_msg', payload: { type: 'agent_message', message: 'I am checking the parser.' } },
+      { timestamp: '2026-12-04T10:00:01Z', type: 'response_item', payload: { role: 'assistant', content: [{ type: 'output_text', text: 'I am checking the parser.' }] } },
+      { timestamp: '2026-12-04T10:00:02Z', type: 'response_item', payload: { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: 'npm test' }) } },
+      { timestamp: '2026-12-04T10:00:03Z', type: 'response_item', payload: { role: 'assistant', content: [{ type: 'output_text', text: 'The parser is fixed. Checking regressions next.' }] } },
+    ]);
+    manager.discoverSessions();
+    let history = manager.getTranscriptHistory('codex-progress');
+    const progress = new SwarmDataEngine();
+    const session = { sessionId: 'codex-progress', agent: 'codex', status: 'working' };
+    let mapped = progress.mapSessionToSwarmAgent(session, history.turns);
+    assert.deepEqual(mapped.reasoningSteps.map(step => step.title), [
+      'I am checking the parser.', '$ npm test', 'The parser is fixed. Checking regressions next.',
+    ]);
+    assert.equal(mapped.reasoningSteps[0].status, 'completed');
+    assert.equal(mapped.reasoningSteps[2].status, 'running');
+    fs.appendFileSync(file, JSON.stringify({ type: 'event_msg', payload: { type: 'agent_message', message: 'Regression tests passed.' } }) + '\n');
+    history = manager.getTranscriptHistory('codex-progress');
+    mapped = progress.mapSessionToSwarmAgent(session, history.turns);
+    assert.equal(mapped.reasoningSteps.at(-1).title, 'Regression tests passed.');
+    assert.equal(mapped.reasoningSteps.length, 4);
+  });
   console.log(`\n${passed} agent activity regressions passed.`);
 }
 main().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => fs.rmSync(temp, { recursive: true, force: true }));

@@ -2472,10 +2472,9 @@ function checkActiveAgentActivity() {
                   parsed = parseCodexActivity(raw);
                   codexActivityCache.set(full, { mtimeMs: s.mtimeMs, size: s.size, data: parsed });
                 }
-                const { isDone, taskSummary, detail } = parsed;
+                const { isDone, taskSummary, detail, finalMessage } = parsed;
                 const codexTokens = parsed.tokensUsed;
                 let cwd = parsed.cwd;
-                const existing = agentSessionRegistry.get(regKey);
 
                 if (!cwd) {
                   const m = raw.match(/"cwd":"([^"]+)"/);
@@ -2505,8 +2504,8 @@ function checkActiveAgentActivity() {
                       agent: 'codex',
                       name: 'OpenAI Codex',
                       status: 'completed',
-                      detail: taskSummary ? `Done: ${taskSummary}` : 'OpenAI Codex: Task completed',
-                      message: taskSummary || 'OpenAI Codex: Task completed',
+                      detail: finalMessage || detail || 'Task completed',
+                      message: finalMessage || detail || 'Task completed',
                       taskSummary,
                       tokensUsed: codexTokens,
                       workspace: cwd,
@@ -2520,14 +2519,14 @@ function checkActiveAgentActivity() {
                   } else {
                     agentSessionRegistry.delete(regKey);
                   }
-                } else if (ageMs <= 8000) {
+                } else if (ageMs <= 20 * 60 * 1000) {
                   agentSessionRegistry.set(regKey, {
                     sessionId,
                     agent: 'codex',
                     name: 'OpenAI Codex',
                     status: 'working',
                     detail,
-                    message: taskSummary,
+                    message: detail,
                     taskSummary,
                     tokensUsed: codexTokens,
                     workspace: cwd,
@@ -2537,24 +2536,8 @@ function checkActiveAgentActivity() {
                     timestamp: s.mtimeMs,
                     mtimeMs: s.mtimeMs,
                   });
-                } else if (existing && (existing.status === 'working' || existing.status === 'thinking' || existing.status === 'waiting') && ageMs <= AGENT_COMPLETION_RETENTION_MS + 8000) {
-                  agentSessionRegistry.set(regKey, {
-                    sessionId,
-                    agent: 'codex',
-                    name: 'OpenAI Codex',
-                    status: 'completed',
-                    detail: taskSummary ? `Done: ${taskSummary}` : 'OpenAI Codex: Task completed',
-                    message: taskSummary || 'OpenAI Codex: Task completed',
-                    taskSummary,
-                    tokensUsed: codexTokens,
-                    workspace: cwd,
-                    workspaceName,
-                    isSubagent: false,
-                    parentSessionId: null,
-                    timestamp: now,
-                    mtimeMs: s.mtimeMs,
-                    expiresAt: now + AGENT_COMPLETION_RETENTION_MS,
-                  });
+                } else {
+                  agentSessionRegistry.delete(regKey);
                 }
               } catch {}
             }

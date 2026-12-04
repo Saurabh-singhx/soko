@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const { loginOptions, linuxLaunch, desktopExec } = require('../apps/desktop/electron/autostart.cjs');
+const healthy = () => ({ uid: 0, mode: 0o104755 });
+const broken = () => ({ uid: 1000, mode: 0o100755 });
+assert.deepEqual(linuxLaunch({}, '/tmp/build/soko', ['--no-sandbox'], () => true, healthy), {path:'/opt/Soko/soko', args:['--autostart']});
+assert.deepEqual(linuxLaunch({}, '/tmp/build/soko', ['--no-sandbox'], () => true, broken), {path:'/tmp/build/soko', args:['--no-sandbox','--autostart']});
+assert.deepEqual(linuxLaunch({}, '/tmp/build/soko', [], () => true, broken).args, ['--autostart']);
+assert.equal(linuxLaunch({APPIMAGE:'/home/user/My Soko.AppImage'}, '/tmp/.mount/app', [], () => false, broken).path, '/home/user/My Soko.AppImage');
+assert.deepEqual(loginOptions('win32', { PORTABLE_EXECUTABLE_FILE: 'C:\\Apps\\Soko Portable.exe' }, 'C:\\Temp\\extract\\soko.exe'), {path:'C:\\Apps\\Soko Portable.exe', args:['--autostart']});
+assert.deepEqual(loginOptions('win32', {}, 'C:\\Program Files\\Soko\\soko.exe'), {path:'C:\\Program Files\\Soko\\soko.exe', args:['--autostart']});
+assert.equal(desktopExec({path:'/home/user/My Soko/soko', args:['--autostart']}), '"/home/user/My Soko/soko" --autostart');
+assert.throws(() => desktopExec({path:'/tmp/app\nHidden=true',args:[]}));
+console.log('PASS: installed Linux sandbox preference, portable opt-in flags, AppImage paths, Windows portable/installed paths, and desktop quoting.');

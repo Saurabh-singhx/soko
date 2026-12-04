@@ -134,6 +134,8 @@
 .settings-brand-name > span { color: #9da7ff; }
 .settings-brand p { margin-top: 5px; color: var(--settings-muted); font-size: 12px; }
 .settings-search {
+  -webkit-app-region: no-drag;
+  cursor: text;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -145,10 +147,12 @@
   border-radius: 8px;
   color: var(--settings-muted);
 }
-.settings-search input { min-width: 0; width: 100%; padding: 9px 0; background: transparent; color: #edf0f7; outline: none; font-size: 13px; }
+.settings-search input { flex: 1; min-width: 0; width: 100%; border: 0; border-radius: 0; padding: 9px 0; background: transparent; color: #edf0f7; outline: none; font-size: 13px; }
 .settings-search:focus-within { border-color: #9da7ff; box-shadow: 0 0 0 3px #8b95ff15; }
 .settings-search input::placeholder { color: #949bae; }
-.settings-search button { padding: 4px; border-radius: 4px; }
+.settings-search > svg { flex-shrink: 0; pointer-events: none; }
+.settings-search button { flex-shrink: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; cursor: pointer; }
+.settings-search button:hover { background: #ffffff0c; color: #edf0f7; }
 .settings-navigation { flex: 1; min-height: 0; overflow-y: auto; }
 .settings-nav-group + .settings-nav-group { margin-top: 25px; }
 .settings-nav-label { margin: 0 12px 9px; color: #929aaf; font-size: 11px; font-weight: 650; letter-spacing: 0.1em; text-transform: uppercase; }
@@ -212,6 +216,8 @@
 .settings-page p { line-height: 1.65; }
 .settings-page :is(input, textarea, p, .font-mono) { user-select: text; -webkit-user-select: text; }
 .settings-shell :is(button, input, select, textarea, a):focus-visible { outline: 2px solid #a5b0ff; outline-offset: 3px; }
+/* The search container owns the focus ring; avoid an inset ring around its text. */
+.settings-shell .settings-search input:focus-visible { outline: none; box-shadow: none; }
 .settings-shell button:disabled { opacity: 0.45; cursor: not-allowed; }
 .settings-shell :is(.settings-content, .settings-navigation, .overflow-y-auto) { scrollbar-width: thin; scrollbar-color: #475169 transparent; }
 .settings-shell ::-webkit-scrollbar { display: block !important; width: 6px !important; height: 6px !important; }

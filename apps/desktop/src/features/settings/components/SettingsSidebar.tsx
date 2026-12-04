@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Sliders, Smartphone, Zap, FolderDown, ShieldCheck, Sparkles, RefreshCw, Bot, Search, X, Power, Radio } from 'lucide-react';
 import { SettingsTabId } from '../types.ts';
 
@@ -24,6 +24,11 @@ interface SettingsSidebarProps {
 
 export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ activeTab, onSelectTab, version, isBridgeOnline, deviceName, onQuit }) => {
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const clearSearch = () => {
+    setQuery('');
+    searchRef.current?.focus();
+  };
   const matches = SETTINGS_NAVIGATION.filter(tab => `${tab.label} ${tab.keywords}`.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
@@ -32,10 +37,14 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ activeTab, onS
         <div className="settings-brand-mark" aria-hidden="true"><Sparkles size={22} /></div>
         <div><span className="settings-brand-name">soko<span>.</span></span><p>Your connected workspace</p></div>
       </div>
-      <div className="settings-search">
+      <div className="settings-search" onClick={event => {
+        if (!(event.target as HTMLElement).closest('button')) searchRef.current?.focus();
+      }}>
         <Search size={16} aria-hidden="true" />
-        <input aria-label="Find a settings section" placeholder="Find a setting…" value={query} onChange={event => setQuery(event.target.value)} />
-        {query && <button onClick={() => setQuery('')} aria-label="Clear settings search"><X size={14} /></button>}
+        <input ref={searchRef} type="text" autoComplete="off" spellCheck={false} onKeyDown={event => {
+          if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); clearSearch(); }
+        }} aria-label="Find a settings section" placeholder="Find a setting…" value={query} onChange={event => setQuery(event.target.value)} />
+        {query && <button type="button" onClick={clearSearch} aria-label="Clear settings search"><X size={14} /></button>}
       </div>
       <nav className="settings-navigation" aria-label="Settings sections">
         {['Workspace', 'Preferences'].map(group => {

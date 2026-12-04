@@ -43,6 +43,7 @@ function parseCodexActivity(raw) {
   let tokensUsed = 0;
   let cwd = '';
   let completed = false;
+  let finalMessage = '';
 
   const shortText = (value) => {
     if (typeof value !== 'string') return '';
@@ -59,11 +60,17 @@ function parseCodexActivity(raw) {
 
   for (const item of turn) {
     if (isEvent(item, 'task_started') || isEvent(item, 'turn_started')) completed = false;
-    if (isEvent(item, 'task_complete') || isEvent(item, 'turn_complete')) completed = true;
+    if (isEvent(item, 'task_complete') || isEvent(item, 'turn_complete')) {
+      completed = true;
+      finalMessage = shortText(item.payload.last_agent_message) || assistantDetail;
+    }
+    if (isEvent(item, 'agent_message') || isEvent(item, 'agent_reasoning')) {
+      const text = shortText(item.payload.message || item.payload.text);
+      if (text) { assistantDetail = text; detailKind = 'assistant'; }
+    }
 
     const payload = item.payload;
     if (item.type !== 'response_item' || !payload) continue;
-    completed = false;
     if (payload.type === 'message' && payload.role === 'user') {
       const text = payload.content?.filter((part) => part.type === 'input_text')
         .map((part) => shortText(part.text)).find(Boolean);
@@ -79,9 +86,29 @@ function parseCodexActivity(raw) {
         assistantDetail = text;
         detailKind = 'assistant';
       }
+    } else if (payload.type === 'reasoning') {
+      const text = (payload.summary || []).map(part => shortText(part.text)).find(Boolean);
+      if (text) { assistantDetail = text; detailKind = 'assistant'; }
     } else if (payload.type === 'function_call' || payload.type === 'custom_tool_call') {
       if (payload.name) {
-        toolDetail = payload.name;
+        let args = payload.arguments || {};
+        if (typeof args === 'string') {
+          try { args = JSON.parse(args); } catch { args = {}; }
+        }
+        // The exec wrapper contains JavaScript, not JSON. Extract literal command
+        // strings for display only; never evaluate the wrapper or expose outputs.
+        const wrapped = typeof payload.input === 'string'
+          ? payload.input.match(/(?:cmd|command|CommandLine)\s*:\s*("(?:\\.|[^"\\])*")/)
+          : null;
+        let command = args.cmd || args.command || args.CommandLine;
+        if (!command && wrapped) {
+          try { command = JSON.parse(wrapped[1]); } catch {}
+        }
+        const name = payload.name.replace(/^functions\./, '');
+        toolDetail = command ? `$ ${shortText(command)}`
+          : name === 'apply_patch' ? 'Updating project files'
+          : name === 'exec' ? (assistantDetail || 'Running tools')
+          : `Using ${name}`;
         detailKind = 'tool';
       }
     }
@@ -90,10 +117,11 @@ function parseCodexActivity(raw) {
   return {
     isDone: completed,
     taskSummary: taskSummary || 'Codex task',
-    detail: detailKind === 'assistant' ? assistantDetail : detailKind === 'tool' ?
-      `${toolDetail === 'exec' ? 'Working on' : `Using ${toolDetail} for`}: ${taskSummary || 'Codex task'}`
+    finalMessage: finalMessage || assistantDetail,
+    detail: completed ? (finalMessage || assistantDetail || 'Task completed')
+      : detailKind === 'assistant' ? assistantDetail : detailKind === 'tool' ? toolDetail
       : taskSummary ? `Working on: ${taskSummary}` : 'Working on Codex task',
-    tokensUsed: tokensUsed || 1200,
+    tokensUsed,
     cwd,
   };
 }

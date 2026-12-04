@@ -1581,6 +1581,22 @@ export class SwarmDataEngine {
     recentTurns.forEach((turn, tIdx) => {
       const isLatestTurn = tIdx === recentTurns.length - 1;
 
+      // Codex publishes commentary separately from tool calls. Preserve its actual
+      // event order instead of dropping responses or grouping all tools at the end.
+      if (turn.activity?.length) {
+        turn.activity.forEach((event, index) => {
+          const lines = event.text.trim().split('\n');
+          reasoningSteps.push({
+            id: `activity-${turn.id || turn.stepIndex}-${index}`,
+            title: lines[0],
+            detail: lines.slice(1).join('\n').trim() || undefined,
+            timestamp: event.timestamp,
+            status: isLatestTurn && turn.status === 'running' && index === turn.activity!.length - 1 ? 'running' : 'completed',
+          });
+        });
+        return;
+      }
+
       // 1. Thinking steps
       if (turn.thinking && turn.thinking.length > 0) {
         turn.thinking.forEach((th, thIdx) => {

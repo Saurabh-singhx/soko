@@ -20,6 +20,7 @@
     "package.json"
   ],
   "extraResources": [
+    { "from": "../../scripts/codex_activity.js", "to": "scripts/codex_activity.js" },
     {
       "from": "../../scripts/soko_bridge.js",
       "to": "scripts/soko_bridge.js"
@@ -60,6 +61,9 @@
     "icon": "build/icon.png",
     "maintainer": "Soko Team <team@soko.local>",
     "synopsis": "Dynamic Island HUD & High-Speed Device Companion"
+  },
+  "deb": {
+    "afterInstall": "build/linux-after-install.sh"
   },
   "win": {
     "target": [

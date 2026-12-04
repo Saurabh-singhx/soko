@@ -40,7 +40,8 @@ const fs = require('fs');
 const os = require('os');
 
 // Linux & Windows Auto-Start Manager
-const AUTOSTART_DIR = path.join(os.homedir(), '.config', 'autostart');
+const { loginOptions, linuxLaunch, desktopExec } = require('./autostart.cjs');
+const AUTOSTART_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart');
 const AUTOSTART_FILE = path.join(AUTOSTART_DIR, 'soko.desktop');
 
 function getAutoStart() {
@@ -48,32 +49,27 @@ function getAutoStart() {
     try {
       if (fs.existsSync(AUTOSTART_FILE)) {
         const content = fs.readFileSync(AUTOSTART_FILE, 'utf8');
-        return !content.includes('X-GNOME-Autostart-enabled=false');
+        return !/^Hidden=true$/m.test(content) && !content.includes('X-GNOME-Autostart-enabled=false');
       }
     } catch {}
     return false;
   }
   try {
-    return app.getLoginItemSettings().openAtLogin;
+    const settings = app.getLoginItemSettings(loginOptions(process.platform, process.env, process.execPath));
+    return settings.openAtLogin && (process.platform !== 'win32' || settings.executableWillLaunchAtLogin !== false);
   } catch {
     return false;
   }
 }
 
 function setAutoStart(enable) {
-  // 1. Electron Native Login Item Settings (Windows & macOS)
-  try {
-    const isPureWayland = !process.env.DISPLAY && (Boolean(process.env.WAYLAND_DISPLAY) || process.env.XDG_SESSION_TYPE === 'wayland');
-    const startupArgs = process.platform === 'linux'
-      ? [(isPureWayland ? '--ozone-platform=wayland' : '--ozone-platform=x11'), '--autostart']
-      : ['--autostart'];
+  // Development Electron must not replace a packaged application's startup entry.
+  if (!app.isPackaged) return getAutoStart();
+  if (process.platform !== 'linux') {
     app.setLoginItemSettings({
+      ...loginOptions(process.platform, process.env, process.execPath),
       openAtLogin: Boolean(enable),
-      path: process.env.APPIMAGE || process.execPath,
-      args: startupArgs,
     });
-  } catch (err) {
-    console.warn('[AutoStart] setLoginItemSettings error:', err.message);
   }
 
   // 2. Linux XDG Standard Autostart (~/.config/autostart/soko.desktop)
@@ -84,21 +80,7 @@ function setAutoStart(enable) {
           fs.mkdirSync(AUTOSTART_DIR, { recursive: true });
         }
 
-        // Dynamically resolve executable path: AppImage -> current executable -> /opt/Soko/soko
-        let execPath;
-        if (process.env.APPIMAGE && fs.existsSync(process.env.APPIMAGE)) {
-          execPath = process.env.APPIMAGE;
-        } else if (process.execPath && !process.execPath.endsWith('/node') && !process.execPath.endsWith('/electron') && fs.existsSync(process.execPath)) {
-          execPath = process.execPath;
-        } else if (fs.existsSync('/opt/Soko/soko')) {
-          execPath = '/opt/Soko/soko';
-        } else {
-          execPath = process.execPath;
-        }
-
-        const isPureWayland = !process.env.DISPLAY && (Boolean(process.env.WAYLAND_DISPLAY) || process.env.XDG_SESSION_TYPE === 'wayland');
-        const ozoneArg = isPureWayland ? '--ozone-platform=wayland' : '--ozone-platform=x11';
-        const execCmd = `"${execPath}" ${ozoneArg} --autostart`;
+        const execCmd = desktopExec(linuxLaunch(process.env, process.execPath, process.argv));
 
         // Resolve icon path with local fallback
         let iconPath = '/usr/share/icons/hicolor/512x512/apps/soko.png';
@@ -137,6 +119,7 @@ function setAutoStart(enable) {
       }
     } catch (err) {
       console.warn('[AutoStart] Linux XDG autostart write error:', err.message);
+      throw err;
     }
   }
 

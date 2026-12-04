@@ -58,8 +58,8 @@ function formatToolCall(tc) {
 
   let summary = args.toolSummary || args.toolAction || '';
   if (!summary) {
-    if (name === 'run_command') {
-      const cmd = cleanAnsi(args.CommandLine || args.command || '').trim();
+    if (['run_command', 'exec_command', 'functions.exec_command', 'shell_command'].includes(name)) {
+      const cmd = cleanAnsi(args.CommandLine || args.command || args.cmd || '').trim();
       summary = cmd ? `$ ${cmd.slice(0, 60)}` : 'Running shell command';
     } else if (name === 'read_file' || name === 'view_file') {
       const p = (args.Path || args.AbsolutePath || args.path || '').trim();
@@ -74,6 +74,10 @@ function formatToolCall(tc) {
       summary = args.query ? `Search: "${args.query.slice(0, 40)}"` : 'Searching web';
     } else if (name === 'ask_question') {
       summary = 'Clarifying requirements with user';
+    } else if (['exec', 'functions.exec'].includes(name)) {
+      summary = 'Running tools';
+    } else if (['apply_patch', 'functions.apply_patch'].includes(name)) {
+      summary = 'Updating project files';
     } else {
       summary = `Execute ${name}`;
     }
@@ -991,27 +995,46 @@ class AgentSessionManager {
           const type = item.type || '';
 
           if (paths.provider === 'codex') {
+            const timestamp = item.timestamp || payload.timestamp;
+            const observe = (kind, text) => {
+              text = cleanAnsi(String(text || '')).trim();
+              if (!text) return;
+              if (!current) addUserTurn('', timestamp);
+              if (!current.activity) current.activity = [];
+              // Codex emits the same message as both event_msg and response_item.
+              const last = current.activity[current.activity.length - 1];
+              if (last?.kind === kind && last.text === text) return;
+              const parsedTime = Date.parse(timestamp);
+              current.activity.push({ kind, text, timestamp: Number.isFinite(parsedTime) ? parsedTime : current.timestamp });
+            };
             if (type === 'response_item' && role === 'user') {
-              addUserTurn(content, item.timestamp || payload.timestamp);
-            } else if (type === 'response_item' && role === 'assistant') {
-              if (!current) addUserTurn('', item.timestamp || payload.timestamp);
-              const parts = Array.isArray(content) ? content : [];
-              for (const part of parts) {
-                if (part.type === 'tool_call' || part.type === 'function_call') {
-                  const name = part.name || part.function?.name || 'tool';
-                  current.toolCalls.push(formatToolCall({ name, args: part.arguments || part.function?.arguments || {} }));
-                } else if (part.type === 'output_text' || part.type === 'text') {
-                  const response = String(part.text || '').trim();
-                  if (response) current.responses.push(response);
+              addUserTurn(content, timestamp);
+            } else if ((type === 'response_item' && role === 'assistant') ||
+                       (type === 'event_msg' && payload.type === 'agent_message')) {
+              const response = type === 'event_msg' ? payload.message : textOf(content);
+              if (response) {
+                observe('message', response);
+                if (current.responses[current.responses.length - 1] !== response) current.responses.push(response);
+              }
+              for (const part of Array.isArray(content) ? content : []) {
+                if (part.type !== 'tool_call' && part.type !== 'function_call') continue;
+                let args = part.arguments || part.function?.arguments || {};
+                if (typeof args === 'string') {
+                  try { args = JSON.parse(args); } catch { args = {}; }
                 }
+                const tool = formatToolCall({ name: part.name || part.function?.name || 'tool', args });
+                observe('tool', tool.summary);
+                current.toolCalls.push(tool);
               }
             } else if (type === 'response_item' && (payload.type === 'function_call' || payload.type === 'custom_tool_call')) {
-              if (!current) addUserTurn('', item.timestamp || payload.timestamp);
+              if (!current) addUserTurn('', timestamp);
               let args = payload.arguments || {};
               if (typeof args === 'string') {
-                try { args = JSON.parse(args); } catch { args = { raw: args }; }
+                try { args = JSON.parse(args); } catch { args = {}; }
               }
-              current.toolCalls.push(formatToolCall({ name: payload.name, args }));
+              const tool = formatToolCall({ name: payload.name, args });
+              current.toolCalls.push(tool);
+              observe('tool', tool.summary);
             } else if (type === 'event_msg' && /turn_complete|task_complete/i.test(payload.type || '')) {
               pushTurn();
             }

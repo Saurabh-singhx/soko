@@ -85,6 +85,7 @@ export interface TranscriptToolCall {
 }
 
 export interface TranscriptTurn {
+  activity?: Array<{ kind: 'message' | 'tool'; text: string; timestamp: number }>;
   id: string;
   stepIndex: number;
   timestamp: number;
