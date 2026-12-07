@@ -9,6 +9,7 @@ import { CliStatusWidget } from './CliStatusWidget.tsx';
 import { TransferProgress } from './TransferProgress.tsx';
 import { ConnectionPopover } from './ConnectionPopover.tsx';
 import { IslandErrorBoundary } from '../common/IslandErrorBoundary.tsx';
+import { getGeneralPreferences, useGeneralPreferences } from '../../features/settings/preferences.ts';
 import { connectionService } from '../../services/connection.ts';
 import { getAgentProjectTheme } from '../../utils/agentTheme.ts';
 import {
@@ -42,6 +43,7 @@ const formatTokens = (tokens?: number): string => {
  * compact pill and expanded interactive cards using Apple-style spring physics.
  */
 export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) => {
+  const preferences = useGeneralPreferences();
   const [mode, setMode] = useState<IslandMode>('compact');
   const [mood, setMood] = useState<MascotMood>('idle');
   const [activeChar, setActiveChar] = useState<CharacterDefinition>(() => getActiveCharacter());
@@ -595,6 +597,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     });
 
     const unsubNotif = connectionService.onNotification((notif) => {
+      if (!getGeneralPreferences().phoneNotifications && !notif.isAgentDone && !notif.isTaskDone) return;
       // Guardrail: Ignore subagent completion notifications so they never show as completed tasks
       if ((notif.isAgentDone || notif.isTaskDone) && notif.isSubagent === true) {
         return;
@@ -686,6 +689,14 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Remove phone alerts immediately when interruptions are turned off, including queued alerts.
+  useEffect(() => {
+    if (preferences.phoneNotifications) return;
+    notificationQueueRef.current = notificationQueueRef.current.filter(item => item.isAgentDone || item.isTaskDone);
+    const current = activeNotificationRef.current;
+    if (current && !current.isAgentDone && !current.isTaskDone) showNextNotification();
+  }, [preferences.phoneNotifications]);
+
   // Auto-collapse notification after delay if not actively hovered
   useEffect(() => {
     if (mode === 'notification') {
@@ -694,13 +705,14 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       }
       const bodyLen = activeNotification?.body?.length || 0;
       // Generous reading duration: 8s for short, 12s for medium, 18s for long messages
-      const readDelay = bodyLen > 180 ? 18000 : bodyLen > 80 ? 12000 : 8000;
+      const isPhoneNotification = !activeNotification?.isAgentDone && !activeNotification?.isTaskDone;
+      const readDelay = (isPhoneNotification && preferences.notificationDuration) || (bodyLen > 180 ? 18000 : bodyLen > 80 ? 12000 : 8000);
       const timer = setTimeout(() => {
         showNextNotification();
       }, readDelay);
       return () => clearTimeout(timer);
     }
-  }, [mode, isHovered, activeNotification]);
+  }, [mode, isHovered, activeNotification, preferences.notificationDuration]);
 
   // Resume queued phone notifications after a CLI, transfer, or pairing card closes.
   useEffect(() => {
@@ -1787,6 +1799,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                 <NotificationBanner
                   key={activeNotification.id}
                   notification={activeNotification}
+                  hidePreview={!preferences.messagePreviews && !activeNotification.isAgentDone && !activeNotification.isTaskDone}
                   onDismiss={() => {
                     showNextNotification();
                   }}

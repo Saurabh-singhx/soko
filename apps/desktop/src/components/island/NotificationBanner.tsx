@@ -7,6 +7,7 @@ import { AppIcon, getAppBrandInfo } from './AppIcon.tsx';
 interface NotificationBannerProps {
   notification: MirroredNotification;
   onDismiss: () => void;
+  hidePreview?: boolean;
 }
 
 /**
@@ -19,12 +20,14 @@ interface NotificationBannerProps {
 export const NotificationBanner: React.FC<NotificationBannerProps> = ({
   notification,
   onDismiss,
+  hidePreview = false,
 }) => {
   const [copied, setCopied] = React.useState(false);
   const brand = getAppBrandInfo(notification.appName, notification.packageName);
 
   const handleCopyText = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (hidePreview) return;
     const selection = window.getSelection()?.toString().trim();
     const textToCopy = selection && selection.length > 0
       ? selection
@@ -87,9 +90,9 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
           {/* Title */}
           <span
             className="text-[12px] font-semibold text-white tracking-tight truncate min-w-0"
-            title={notification.title}
+            title={hidePreview ? undefined : notification.title}
           >
-            {notification.title}
+            {hidePreview ? 'New notification' : notification.title}
           </span>
 
           {/* Important Pill */}
@@ -101,7 +104,7 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
 
           {/* Instant Copied Feedback Pill */}
           <AnimatePresence>
-            {copied && (
+            {copied && !hidePreview && (
               <motion.span
                 initial={{ opacity: 0, scale: 0.85, x: -3 }}
                 animate={{ opacity: 1, scale: 1, x: 0 }}
@@ -141,9 +144,9 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
         initial={{ opacity: 0, y: 3 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.26, delay: 0.09, ease: [0.16, 1, 0.3, 1] }}
-        onClick={handleCopyText}
-        className="w-full mt-1.5 pl-[30px] pr-1 pb-1 cursor-pointer group/text"
-        title="Click to copy message"
+        onClick={hidePreview ? undefined : handleCopyText}
+        className={`w-full mt-1.5 pl-[30px] pr-1 pb-1 ${hidePreview ? '' : 'cursor-pointer group/text'}`}
+        title={hidePreview ? undefined : 'Click to copy message'}
       >
         <div
           className={`text-[12px] leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap select-text max-h-[220px] overflow-y-auto pr-1 pb-0.5 transition-colors ${
@@ -152,7 +155,7 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
               : 'text-neutral-300 group-hover/text:text-white'
           }`}
         >
-          {notification.body}
+          {hidePreview ? 'Open your phone to read this message.' : notification.body}
         </div>
       </motion.div>
     </motion.div>

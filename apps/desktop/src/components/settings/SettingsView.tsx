@@ -10,7 +10,6 @@ import {
   X,
   Sliders,
   RefreshCw,
-  Power,
   Globe,
   Copy,
   Check,
@@ -34,6 +33,7 @@ import {
   Database,
   Layers,
 } from 'lucide-react';
+import { GeneralSettings } from '../../features/settings/components/GeneralSettings.tsx';
 import { connectionService } from '../../services/connection.ts';
 import { autoUpdateService, UpdateInfo, CURRENT_VERSION } from '../../services/updater.ts';
 import { ConnectionStatus, PairedDevice, DiscoveredDevice, FileTransferStatus, TransferHistoryItem, AiTokenSummary, AgentActivityStatus } from '../../types/index.ts';
@@ -57,7 +57,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     } catch {}
     return 'pairing';
   });
-  const [autoStartEnabled, setAutoStartEnabled] = useState<boolean>(true);
+  const [autoStartEnabled, setAutoStartEnabled] = useState<boolean>(false);
+  const [startupError, setStartupError] = useState<string | null>(null);
   const [isSavingAutoStart, setIsSavingAutoStart] = useState<boolean>(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(autoUpdateService.getCachedUpdateInfo());
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -106,21 +107,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const [displayServerInfo, setDisplayServerInfo] = useState<any>(null);
   const [nativeUpdateStatus, setNativeUpdateStatus] = useState<any>(null);
 
   useEffect(() => {
-    if (window.electronAPI?.getDisplayServer) {
-      window.electronAPI.getDisplayServer().then(setDisplayServerInfo).catch(() => {});
-    }
-    const unsubDisplay = window.electronAPI?.onDisplayChanged?.((info: any) => {
-      setDisplayServerInfo((prev: any) => ({ ...prev, display: info }));
-    });
     const unsubUpdate = window.electronAPI?.onUpdateStatus?.((status: any) => {
       setNativeUpdateStatus(status);
     });
     return () => {
-      unsubDisplay?.();
       unsubUpdate?.();
     };
   }, []);
@@ -357,12 +350,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const handleToggleAutoStart = async () => {
     if (!window.electronAPI?.setAutoStart) return;
     setIsSavingAutoStart(true);
+    setStartupError(null);
     try {
       const nextVal = !autoStartEnabled;
       const result = await window.electronAPI.setAutoStart(nextVal);
       setAutoStartEnabled(result);
     } catch {
-      // Keep previous state on failure
+      setStartupError('Could not update launch at login. Please try again.');
     } finally {
       setIsSavingAutoStart(false);
     }
@@ -437,119 +431,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         />
         {/* General & Startup Tab */}
         {activeTab === 'general' && (
-          <div className="settings-page flex flex-col gap-6">
-            <div>
-              <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">System & Startup</h2>
-              <p className="text-xs text-linear-text-secondary mt-1">
-                Configure how Soko starts, its desktop integration, and system lifecycle behavior.
-              </p>
-            </div>
-
-            {/* Launch on Startup Card */}
-            <div className="linear-card rounded-lg p-5 flex flex-col gap-4">
-              <div className="flex items-start justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="p-2.5 rounded-md bg-[#5E6AD2]/10 text-[#5E6AD2] mt-0.5">
-                    <Power size={18} />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-medium text-linear-text-primary tracking-tight">Launch on System Startup</h3>
-                    <p className="text-xs text-linear-text-secondary mt-1 max-w-sm">
-                      Automatically start Soko Dynamic Island in the background when your PC powers on and you log in.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Modern Toggle Switch */}
-                <button
-                  type="button"
-                  onClick={handleToggleAutoStart}
-                  disabled={isSavingAutoStart}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    autoStartEnabled ? 'bg-[#5E6AD2]' : 'bg-white/10'
-                  }`}
-                  role="switch"
-                  aria-label="Launch Soko on system startup"
-                  aria-checked={autoStartEnabled}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      autoStartEnabled ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <div className="pt-3 border-t border-white/5 flex items-center justify-between text-xs">
-                <span className="text-linear-text-tertiary">Startup Status:</span>
-                <span className="flex items-center gap-1.5 font-medium">
-                  <span className={`w-1.5 h-1.5 rounded-full ${autoStartEnabled ? 'bg-linear-green animate-pulse' : 'bg-linear-text-tertiary'}`} />
-                  <span className={autoStartEnabled ? 'text-linear-green' : 'text-linear-text-tertiary'}>
-                    {autoStartEnabled ? 'Enabled (Starts with PC)' : 'Disabled (Manual Start Only)'}
-                  </span>
-                </span>
-              </div>
-            </div>
-
-            {/* Display & Position Controls */}
-            <div className="linear-card rounded-lg p-5 flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-medium text-linear-text-primary tracking-tight">Dynamic Island HUD Positioning</h3>
-                  <p className="text-xs text-linear-text-secondary mt-1 max-w-sm">
-                    Re-center the floating Dynamic Island capsule to the top-center of your display.
-                  </p>
-                </div>
-                <button
-                  onClick={() => window.electronAPI?.resetPosition()}
-                  className="px-3 py-1.5 rounded-md bg-white/5 hover:bg-white/10 text-white text-xs font-medium border border-white/10 transition-colors"
-                >
-                  Reset Position
-                </button>
-              </div>
-            </div>
-
-            {/* Architecture Card */}
-            <div className="linear-card rounded-lg p-4 flex flex-col gap-2.5 text-xs">
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">Autostart Mechanism</span>
-                <span className="font-mono text-linear-text-primary">XDG Desktop Autostart & Electron LoginItem</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">Display Server</span>
-                <span className="font-mono text-linear-text-primary">
-                  {displayServerInfo
-                    ? `${displayServerInfo.isWayland ? 'Wayland' : 'X11'} (${displayServerInfo.ozonePlatform}) • ${displayServerInfo.compositor}`
-                    : (window.electronAPI?.platform === 'win32' ? 'Windows DWM' : 'X11 / Wayland')}
-                </span>
-              </div>
-              {displayServerInfo?.display && (
-                <div className="flex justify-between py-1.5 border-b border-white/5">
-                  <span className="text-linear-text-secondary">Active Monitor</span>
-                  <span className="font-mono text-linear-text-primary">
-                    {displayServerInfo.display.workArea.width}x{displayServerInfo.display.workArea.height} @ {displayServerInfo.display.scaleFactor}x {displayServerInfo.display.isPrimary ? '(Primary)' : ''}
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">Multi-Monitor Watcher</span>
-                <span className="font-mono text-emerald-400">Active (Auto-recenters on connect/disconnect)</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">Execution Target</span>
-                <span className="font-mono text-linear-text-primary">
-                  {window.electronAPI?.platform === 'win32'
-                    ? 'soko.exe (Portable Windows x64)'
-                    : `/opt/Soko/soko --ozone-platform=${displayServerInfo?.ozonePlatform || 'x11'}`}
-                </span>
-              </div>
-              <div className="flex justify-between py-1.5">
-                <span className="text-linear-text-secondary">Bridge Daemon</span>
-                <span className="font-mono text-linear-green">Auto-managed on :8766</span>
-              </div>
-            </div>
-          </div>
+          <GeneralSettings autoStartEnabled={autoStartEnabled} isSavingAutoStart={isSavingAutoStart} startupError={startupError} onToggleAutoStart={handleToggleAutoStart} />
         )}
 
         {/* Device Pairing Tab */}

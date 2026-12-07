@@ -264,3 +264,24 @@
 @media (prefers-reduced-motion: reduce) {
   .settings-shell *, .settings-shell *::before, .settings-shell *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* General preferences: quiet groups with clear, persistent controls. */
+.general-settings { display: flex; flex-direction: column; gap: 32px; }
+.general-settings h2 { font-size: 18px; font-weight: 600; color: #f4f4f5; }
+.general-intro { margin-top: 6px; font-size: 13px; line-height: 1.6; color: #a1a1aa; }
+.general-settings h3 { padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,.1); font-size: 13px; font-weight: 600; color: #f4f4f5; }
+.general-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 20px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.general-setting-row > div { min-width: 0; }
+.general-setting-row label { font-size: 14px; font-weight: 500; color: #ededf0; }
+.general-setting-row p { max-width: 440px; margin-top: 5px; font-size: 13px; line-height: 1.6; color: #a1a1aa; }
+.general-toggle { width: 40px; height: 24px; padding: 3px; flex-shrink: 0; border-radius: 16px; background: #45454e; transition: background 150ms; }
+.general-toggle.is-on { background: #5e6ad2; }
+.general-toggle span { display: block; width: 18px; height: 18px; border-radius: 50%; background: white; transition: transform 150ms; }
+.general-toggle.is-on span { transform: translateX(16px); }
+.general-settings button:focus-visible, .general-settings select:focus-visible { outline: 2px solid #a5b4fc; outline-offset: 4px; }
+.general-settings button:disabled, .general-settings select:disabled { opacity: .45; cursor: not-allowed; }
+.general-action, .general-setting-row select { flex-shrink: 0; border: 1px solid #414148; border-radius: 6px; padding: 8px 12px; background: #222228; color: #ededf0; font-size: 13px; }
+.general-action:hover:not(:disabled) { background: #303039; }
+.general-error { margin-top: 8px; color: #fca5a5; font-size: 13px; }
+@media (max-width: 600px) { .general-setting-row { gap: 16px; flex-wrap: wrap; } .general-setting-row > div { flex: 1 1 200px; } }
+@media (prefers-reduced-motion: reduce) { .general-toggle, .general-toggle span { transition: none; } }
