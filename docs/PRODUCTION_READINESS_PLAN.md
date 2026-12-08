@@ -1,0 +1,290 @@
+# Production readiness remediation plan
+
+Created: 2026-12-08. Source: `audits/production_readiness.md` (2026-11-17).
+
+## Execution contract
+
+- The initial run created the plan only. Current execution status is recorded in Progress and handoff below.
+- Each subsequent run works on **exactly one numbered step**, including its implementation, relevant tests, and progress entry. Stop after that step; never automatically start the next.
+- Start with the next pending step whose prerequisites are complete. Revalidate its finding against current code before editing. If already resolved, record evidence and stop that run.
+- If a step is too large, divide it into named substeps in this document before implementing; execute only one substep per run. Do not expand into adjacent fixes.
+- If blocked, record the exact dependency and leave the step blocked. Do not silently skip to another step in the same run. A later run may select an independent step with a recorded reason.
+- Use `agy` for bounded simple tasks such as approved-file inventories, documentation checks, and focused test summaries. Give it an explicit scope and inspect its output. Keep security design, key handling, and acceptance decisions with the primary agent. Do not give it secrets. The user authorized this audit to be sent to agy's configured model for Step 01; that inventory succeeded. Automatic approval review rejected expanding that payload to repository source/workflows/tests, which were inspected locally instead.
+- Preserve unrelated changes. Use temporary trust stores, upload directories, and isolated ports for tests; inspect test setup before running suites that may touch host services.
+- Completion requires observed acceptance evidence. A passing static assertion alone does not prove a network security control. Record unavailable platform checks as pending, not passed.
+- Do not rewrite repository history, rotate a shipped identity, publish releases, or change external account settings during ordinary implementation runs. Prepare concrete procedures and obtain any required authorization for those distinct actions.
+- No production release until all applicable release gates below pass. Partial remediation does not establish readiness.
+
+## Current evidence and uncertainty
+
+The working tree was clean before this plan. `audits` links to ignored `extra_audits`; this plan lives under `docs` so it can be versioned. Spot checks still find tracked signing material, query-token authentication, a process-wide replay counter, the custom WebSocket server, `csp: null`, and workflow `npm install` commands. No application, tests, release build, or dependency scan was run during planning. The original audit is historical evidence: runtime claims and all other findings remain to be revalidated.
+
+Electron is the desktop package entry point, but Tauri configuration and dependencies remain. Actual distribution scope, Android signing continuity, existing client trust behavior, and supported platforms need evidence in Step 01.
+
+## Ordered steps
+
+Steps 01–02 are complete; Steps 03–22 are pending. Dependencies are cumulative in the default sequence; explicit dependencies identify especially important boundaries. See [the initial baseline](PRODUCTION_READINESS_BASELINE.md) before relying on historical audit claims: WebSocket buffering/masking and macOS release configuration have changed. Later progress entries record changes since that baseline.
+
+### 01 — Establish the current baseline and release scope
+
+Scope: audit evidence, `package.json`, desktop/mobile build configuration, workflows, and test harnesses.
+
+1. Map every audit ID to current code and classify confirmed, resolved with evidence, or needing runtime validation. Include the unnumbered issues covered below.
+2. Inventory shipped shells/platforms, signing certificate fingerprints from public artifacts, distribution channels, and client protocol versions. Record unknowns; never infer that the old signing key is unused.
+3. Inspect test isolation, then run relevant existing baseline checks and record commands, environment, failures, and unavailable tooling. Establish which tests exercise behavior versus source text.
+
+Done when: a baseline and support matrix exist, failures are separated from new regressions, and identity/platform decisions needed later are explicit. Do not fix baseline failures in this step.
+
+### 02 — Remove insecure signing defaults from the current tree (S-01)
+
+Scope: `scripts/build_apks.sh`, `.env.signing.example`, `scripts/keystore/soko.keystore`, `.gitignore`, signing configuration.
+
+1. Remove tracked private key material and encoded examples; replace examples with placeholders and ignore local key files. Never print secret values in logs or diffs shown to external tools.
+2. Make release signing fail closed without explicitly supplied keystore, alias, and credentials; remove repository/default-password fallbacks. Keep debug signing clearly separate.
+3. Test missing/partial inputs and a disposable fixture key; confirm no real signing credentials appear in output and no release silently uses debug signing.
+
+Done when: current-tree secret scanning and fail-closed build checks pass. This does not remediate historical exposure or restore trust in the old key.
+
+### 03 — Prepare and execute signing identity recovery (S-01)
+
+Depends on: 01–02 and distribution evidence.
+
+1. Produce a concrete migration procedure for the actual distribution channel, protected key storage, release access, backups, and certificate fingerprint verification.
+2. Inventory historical exposure and prepare a reviewed history-cleanup procedure covering branches/tags, collaborator coordination, and cached copies. Treat the old key as compromised regardless of cleanup.
+3. With required authorization and owner access, perform supported key migration and history cleanup, then verify installation/update continuity and artifact signer identity. Never overwrite an existing private key implicitly.
+
+Done when: recovery actions and migration evidence are recorded. If owner/store access or approval is missing, leave this step blocked; repository cleanup alone cannot close S-01.
+
+### 04 — Define the transport and capability threat model (S-02/S-04/S-06/B-03)
+
+1. Inventory REST routes, WebSocket packets, CLI whitelist entries, agent dispatch, file access, discovery, and transcript endpoints; record authentication and host impact.
+2. Define loopback versus LAN exposure, browser/native trust enrollment, certificate changes, query-token replacement, per-device scopes, revocation, and destructive-action confirmation.
+3. Specify finite request/message/connection/upload limits and test cases for hostile Wi-Fi, DNS rebinding, compromised phones, malicious files, and same-user local processes. Choose explicit Host/Origin handling for native clients, `null`, `file://`, and missing headers.
+
+Done when: a route/capability matrix and implementable protocol migration contract exist. Browser WebSockets cannot set arbitrary Authorization headers; select a bounded authenticated handshake design without putting reusable tokens in URLs.
+
+### 05 — Implement verified certificate enrollment and lifecycle (S-06)
+
+Scope: `packages/security/src/tlsEngine.js`, fingerprint helpers, pairing flows, desktop certificate handling, mobile network clients.
+
+1. Verify certificate generation, private-key permissions, SANs, persistence, expiry, and renewal behavior.
+2. Implement authenticated fingerprint enrollment and pin validation across actual clients; replace blanket localhost certificate acceptance with bridge-specific verification.
+3. Test valid pin, wrong pin, unexpected renewal, expired certificate, and a spoofed localhost service. Require visible re-enrollment when trust changes.
+
+Done when: all supported client types reject an untrusted bridge and can enroll the legitimate bridge. Transport rollout must wait for compatible clients.
+
+### 06 — Enforce secure LAN transport and credential migration (S-02)
+
+Depends on: 04–05.
+
+1. Require TLS for remote control/transfer; reject plaintext before routing. Default to loopback until LAN pairing is enabled; make any local development exception explicit.
+2. Remove query bearer credentials, migrate HTTP/WebSocket clients using Step 04's contract, update discovery/QR advertisements, and invalidate old transport-era credentials with a clear re-pair flow.
+3. Test remote HTTP/WS rejection, valid HTTPS/WSS, query-only rejection, IPv4/IPv6 loopback policy, mixed client versions, and absence of tokens in URLs/logs.
+
+Done when: no supported LAN path silently downgrades and legitimate clients complete pairing/control/transfer securely.
+
+### 07 — Replace WebSocket framing and enforce upgrade policy (S-05/B-02/B-03)
+
+Scope: `createWebSocketServer()`, `corsHardener`, package manifests/lockfiles, protocol integration tests.
+
+1. Select a maintained WebSocket implementation after checking current maintenance/security information; enforce Step 04's Host/Origin and authentication policy before privileged traffic.
+2. Configure bounded payloads, connection counts, ping/pong, idle timeouts, and cleanup while preserving application packet semantics.
+3. Exercise split/coalesced TCP reads, fragmented messages, invalid masking/opcodes, control frames, oversized payloads, malformed upgrades, and disconnects. Add bounded adversarial/fuzz cases.
+
+Done when: valid fragmented traffic succeeds and malformed/oversized traffic is rejected without leaks or process failure.
+
+### 08 — Isolate replay protection and reconnect state (unnumbered reliability issue)
+
+1. Replace process-wide replay state with authenticated device/session state consistent with the protocol; inspect existing crypto replay guards before duplicating them.
+2. Define reconnect/refresh/epoch handling so reconnecting cannot reset replay protection and device counters do not interfere.
+3. Test two simultaneous devices, duplicates, out-of-order packets, clock rollback, reconnect, token rotation, and revocation.
+
+Done when: independent devices work and replayed privileged packets fail across the specified session lifecycle.
+
+### 09 — Bound upload resource consumption (S-03)
+
+Scope: `/api/upload` and transfer stream tests.
+
+1. Enforce valid Content-Length, streaming byte ceilings, per-device quota reservations, bounded concurrent admission, and request/idle timeouts.
+2. Respect stream backpressure with coordinated abort/error handling; release reservations on every terminal path. Initially reject overlapping transfers if needed to protect the existing shared state.
+3. Test exact/over limits, absent/lying length, slow streams, simultaneous admission, disconnect, write errors, and quota exhaustion using small fixtures.
+
+Done when: memory/disk consumption is bounded and failures clean partial data and reservations without cancelling an unrelated transfer.
+
+### 10 — Isolate transfers and finalize files safely (S-03/B-01)
+
+Depends on: 09.
+
+1. Associate state, progress, cancellation, and retry with authenticated device and transfer IDs; migrate clients. Represent unknown totals honestly rather than fabricating 1 MB.
+2. Use unique temporary files and explicit collision/overwrite policy with race-safe finalization. Prevent path escape and unsafe symlink handling; received files must not become executable or auto-open.
+3. Test concurrent devices, wrong-device cancellation, duplicate names, checksum mismatch, disk-full, shutdown, restart cleanup, and Windows/POSIX collision behavior.
+
+Done when: no transfer overwrites another's state/data and successful/error progress reflects actual bytes. Record unavailable platform checks.
+
+### 11 — Enforce remote feature scopes and confirmations (S-04)
+
+Scope: bridge dispatch, CLI whitelist, `packages/agent-remote`, trust store, desktop controls.
+
+1. Apply the route/capability matrix; disable remote CLI and agent dispatch until explicitly enabled and display persistent enabled state.
+2. Constrain arguments/workspaces and remove unsafe whitelist operations. Bind destructive confirmations to the exact device/action with expiry and one-use enforcement.
+3. Test denied/default access, valid scopes, argument injection/path escape, forged/replayed confirmation, and immediate revocation of open sessions.
+
+Done when: pairing alone does not grant all host capabilities and server-side checks protect every affected dispatch path.
+
+### 12 — Harden remaining authorization and abuse controls (S-04 and other controls)
+
+1. Enforce the matrix for sensitive read endpoints and remaining mutations, including transcripts, workspaces, file metadata, notifications, and discovery.
+2. Add bounded REST bodies and per-device/network rate controls outside pairing; use appropriate constant-time credential checks and reconnect-resistant limits.
+3. Verify POSIX permissions and Windows protection for trust-store secrets/backups. Test unauthenticated, expired, wrong-scope, revoked, malformed, and rate-limited requests.
+
+Done when: route inventory has no unreviewed sensitive endpoint and revocation/rate limits survive reconnects as designed.
+
+### 13 — Redact diagnostics and define retention
+
+1. Remove active/entered PIN, token, session-key, and credential-bearing URL logging across bridge and clients.
+2. Minimize workspace/task/path disclosure; define log rotation, retention, and diagnostic export redaction for logs/crash reports/update metadata.
+3. Trigger failed pairing/auth/dispatch/upload paths using sentinel secrets and verify neither normal logs nor diagnostic exports contain them.
+
+Done when: diagnostic evidence shows useful errors without sensitive pairing or task material.
+
+### 14 — Harden desktop IPC, navigation, and CSP (S-08)
+
+1. Restrict IPC by expected window/webContents and trusted sender frame; validate payload types, bounds, paths, and URL destinations.
+2. Restrict navigation/new windows and external URL handling. Apply a restrictive packaged CSP; harden Tauri if shipped, otherwise explicitly remove it from supported release claims.
+3. Test untrusted frames/windows, malformed IPC, disallowed URLs, injected content, and normal desktop flows; run the frontend build and packaged smoke check.
+
+Done when: supported shells enforce the boundary and required UI operations remain functional.
+
+### 15 — Make bridge ownership and startup explicit
+
+1. Verify a loopback responder is the trusted Soko bridge before attaching; track spawned process ownership instead of killing arbitrary listeners.
+2. Make autostart opt-in, preserve existing explicit preferences, and document unprivileged per-user service/firewall behavior.
+3. Test occupied port by unrelated service, bridge crash/restart, shutdown ownership, first launch, existing settings, upgrade, and uninstall behavior.
+
+Done when: desktop lifecycle does not trust/terminate unrelated services and first launch does not silently enable startup or LAN exposure.
+
+### 16 — Make dependency installation reproducible (D-02)
+
+1. Establish authoritative workspace/nested lockfile policy and supported Node/package-manager versions; reconcile actual dependency graphs.
+2. Change CI/release installs to frozen installs, retain Flutter resolution and Cargo locks for shipped apps, and align CI/release runtimes.
+3. Verify clean installs/builds leave lockfiles unchanged and deliberately stale lockfiles fail. Avoid unrelated dependency upgrades.
+
+Done when: supported release dependency graphs are reproducible from tracked inputs.
+
+### 17 — Enforce CI security and release permissions (S-07)
+
+1. Pin reviewed actions to immutable commits and use least-privilege job permissions. Validate release inputs without unsafe shell interpolation.
+2. Add applicable tests/type checks, dependency/security and secret scans, Android manifest permission review, and automated dependency-update configuration.
+3. Prepare protected-tag/environment policy for authorized owners; test failing gates with fixtures and ensure untrusted PRs cannot access publishing secrets.
+
+Done when: required checks actually gate release jobs, with external repository settings verified or explicitly blocked. Re-check current action/dependency guidance when implementing.
+
+### 18 — Inventory shipped components and license obligations (S-09)
+
+1. Generate per-target SPDX or CycloneDX SBOMs from packaged contents, including Electron/Flutter/Rust, FFmpeg, vendored jsQR, fonts, and assets.
+2. Add third-party notices and an evidence-backed license policy; review unknown/copyleft/source-available components and branding/offline-music distribution rights with the appropriate owner.
+3. Verify packaged notices/SBOM component versions and make unknown/disallowed licenses fail policy checks unless a documented review resolves them.
+
+Done when: each target has auditable source/license evidence and required notices. Monetization is not a remediation implementation task; unresolved distribution rights remain a release blocker.
+
+### 19 — Gate release asset completeness and provenance (S-07/D-01)
+
+1. Use Step 01's support matrix to require advertised platforms; remove optional failure behavior for required platforms and omit unsupported assets explicitly.
+2. Generate/verify artifact signatures, checksums, and signed provenance binding artifacts to the build/source; attach per-artifact SBOM/notices.
+3. Validate a staged release manifest against actual filenames/assets before publication. Test missing platform, failed signing, wrong filename, and digest mismatch; do not publish during tests.
+
+Done when: incomplete or unverifiable releases cannot reach publication, and advertised platforms exactly match staged assets.
+
+### 20 — Verify updater metadata and downloaded assets
+
+Scope: `scripts/publish_gist_update.js`, desktop updater/feed integration.
+
+1. Generate URLs from verified release assets instead of unchecked name construction; establish authenticated metadata and signer trust for each updater path.
+2. Verify integrity/authenticity before installation, enforce downgrade policy, and define atomic update/failure recovery. Checksums alone do not authenticate assets.
+3. Test valid update, tampered metadata/asset, wrong signer/platform, missing asset, interrupted download/install, and rollback on supported targets.
+
+Done when: updater accepts only authorized artifacts and failed updates preserve a usable installation.
+
+### 21 — Document operational ownership and recovery
+
+1. Add security reporting contact, supported OS/platform matrix, permissions/data-flow/privacy documentation, and accurate local-process trust limitations.
+2. Document key/certificate/token rotation, lost-device revocation, trust-store/settings backup and recovery, log handling, update rollback, and incident response.
+3. Assign owners/escalation paths and walk through recovery procedures using disposable data; leave unknown contacts/owners explicit rather than inventing them.
+
+Done when: operators and users have validated recovery instructions and real ownership. No new billing/cloud/monetization implementation is included.
+
+### 22 — Validate production candidates across supported platforms
+
+Depends on: all applicable implementation steps and resolved release blockers.
+
+1. Run clean supported-platform build/test matrix, focused security suites, installed-app smoke tests, previous-release upgrade, uninstall, transfer failure, and multi-device scenarios.
+2. Perform the focused threat-model review and arrange independent security testing of pairing, TLS, WebSockets, authorization, execution, uploads, and updates.
+3. Record exact candidate revision, artifact digests/signers, environments, results, residual risks, and release decision. New defects become separately numbered single-run steps; do not fix them opportunistically in this validation run.
+
+Done when: all release criteria have evidence and independent-review findings are resolved or explicitly assessed by the release owner. Publishing is a separate authorized action.
+
+## Coverage map
+
+| Audit item | Steps |
+| --- | --- |
+| S-01 | 01–03 |
+| S-02 | 04–06 |
+| S-03, B-01 | 09–10 |
+| S-04 | 04, 08, 11–13 |
+| S-05, B-02 | 07 |
+| S-06 | 04–06 |
+| S-07 | 16–17, 19–20 |
+| S-08 | 14 |
+| S-09 | 18 |
+| B-03 | 04, 07 |
+| D-01 | 01, 19 |
+| D-02 | 16 |
+| Replay state; collisions; service ownership; updater mismatch | 08, 10, 15, 19–20 |
+| Logging, route access, limits, network defaults, threat review | 04, 06–07, 09, 11–13, 22 |
+| Recovery, startup, support, incident response, broad deployment | 15, 21–22 |
+
+## Progress and handoff
+
+Current state: **Steps 01–02 complete; Steps 03–22 pending**.
+Next run: **Step 03 only — signing identity recovery**. Start by preparing the migration procedure and identifying distribution/owner prerequisites; do not rotate keys or rewrite history without the required evidence and authorization.
+
+### 2026-12-08 — Step 01 complete
+
+- Revision: `cd5430a3c5fed5011234be3facffe4756153da57`.
+- Evidence: [PRODUCTION_READINESS_BASELINE.md](PRODUCTION_READINESS_BASELINE.md) maps all 14 audit IDs, unnumbered risks, configured target scope, existing APK identities, and unresolved release decisions.
+- Changes: documentation only; no remediation or unrelated code changes.
+- Validation: crypto 17/17, security unit 22/22, middleware 36/36 passed; desktop frontend build passed with a chunk-size warning; three local APK signatures verified. Existing dependencies were used.
+- agy: completed authorized audit-only inventory; source payload expansion was rejected by automatic approval review and was not sent.
+- Remaining checks: live bridge/LAN, clean builds, installed-platform/upgrade behavior, published artifact lineage, external release settings, and vulnerability/license assessment. Full bridge tests deferred because startup touches host-connected discovery/services and isolation is incomplete.
+- Decisions carried forward: actual Android distribution/key migration, supported platform/shell list, and disposable integration environment. None blocks Step 02; identity recovery in Step 03 requires owner evidence.
+- Stop: Step 02 was not started.
+
+### 2026-12-08 — Step 02 complete
+
+- Base revision: `cd5430a3c5fed5011234be3facffe4756153da57`; changes remain uncommitted. Preserved the existing Step 01 documentation.
+- Finding revalidation: S-01 defaults were present in the APK builder, release workflow, exporter, and verifier, in addition to the committed key and encoded example. Those supporting paths were included to prevent fallback behavior from remaining active.
+- Changes: deleted `scripts/keystore/soko.keystore`; replaced `.env.signing.example` with empty placeholders; ignored local keystore/container/export formats. Removed workflow credential defaults. Added `scripts/signing/release_signing.sh` to validate exactly one explicit key source, alias, store password, and key password before build side effects. Removed automatic `.env`/`.env.signing` loading, repository/debug fallback, and implicit key generation. Signing tools receive password environment variable names; tracing is disabled before secret expansion.
+- Supporting tools: exporter now requires explicit source/new destination, writes mode 0600, refuses overwrites, and never prints private material. Verifier requires an independently trusted public `ANDROID_SIGNING_CERT_SHA256` rather than opening the compromised repository key. Updated README/APK instructions and added [release signing setup](RELEASE_SIGNING.md).
+- Validation: `APKSIGNER=/home/saurabh/Android/Sdk/build-tools/36.0.0/apksigner python3 tests/signing/test_release_signing.py` passed all 6 test groups with no skips. Cases cover file/relative/base64 inputs, unset/empty/ambiguous inputs, invalid base64/non-keystore data, wrong alias/store/key passwords, missing files/directories, disabled implicit environment loading, no build-counter mutation on rejection, permissions, cleanup, no secret output (including tracing), exporter overwrite rejection, actual disposable APK signing, matching/mismatched/missing/malformed verifier fingerprints.
+- Initial test failures were fixture issues (whitespace matching in the secret-output assertion and an APK fixture lacking a compiled Android manifest); both corrected before the successful run. No product defect was concealed by those test corrections.
+- Additional checks: Bash syntax and `git diff --check` passed; key/export ignore patterns verified. Targeted current tracked-content scan found no old key bytes/base64, default credentials, or private PEM markers. Example signing values are all empty. This was a targeted signing scan, not a comprehensive secrets audit.
+- agy: supplied a generic disposable-key test checklist without repository/source payloads; primary agent implemented and reviewed the security changes.
+- Limits: no production APK rebuild, release publication, external CI-secret change, Windows execution, full history cleanup, or key rotation. ShellCheck was unavailable. Existing ignored local `.env.signing` was deliberately left untouched and is no longer automatically consumed. Explicitly providing the old identity is still possible; Step 03 must resolve identity recovery and continuity. Current-tree cleanup alone does not close S-01.
+- Next eligible step: 03. Its owner/distribution prerequisites are listed in the baseline; prepare concrete recovery work before requesting any required authorization.
+- Stop: Step 03 was not started.
+
+Append one record per implementation run:
+
+```text
+Date / revision:
+Selected step (or substep):
+Status: in progress | complete | blocked
+Finding revalidation:
+Changes and files:
+Validation commands and observed results:
+Checks unavailable / remaining risks:
+Blocker or decision needed:
+Next eligible step (do not execute in this run):
+```
+
+Resume instruction: “Read docs/PRODUCTION_READINESS_PLAN.md and its latest progress entry. Execute only the next eligible numbered step, use agy for approved simple subtasks, record validation and status, then stop.”

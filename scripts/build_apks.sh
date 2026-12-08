@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set +x
 set -e
 
 # ==============================================================================
@@ -9,7 +10,18 @@ set -e
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${PROJECT_ROOT}/build_apk_tmp"
-trap 'rm -rf "${BUILD_DIR}"' EXIT
+SIGNING_DIR=""
+BUILD_STARTED=0
+cleanup() {
+  if [ -n "${SIGNING_DIR}" ]; then rm -rf -- "${SIGNING_DIR}"; fi
+  if [ "${BUILD_STARTED:-0}" = 1 ]; then rm -rf -- "${BUILD_DIR}"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+source "${PROJECT_ROOT}/scripts/signing/release_signing.sh"
+prepare_release_signing
+# Signing validation runs before SDK detection, counters, assets, or output writes.
 
 # Detect Android SDK Home across GitHub Actions and local environments
 SDK_HOME="${ANDROID_HOME:-}"
@@ -124,75 +136,10 @@ if [ ! -f "${PROJECT_ROOT}/apps/mobile/res/mipmap-xxxhdpi/ic_launcher.png" ]; th
 fi
 
 # Prepare temporary build directory
+BUILD_STARTED=1
 rm -rf "${BUILD_DIR}"
 mkdir -p "${BUILD_DIR}/desktop"
 mkdir -p "${BUILD_DIR}/mobile"
-
-# ==============================================================================
-# Persistent Keystore & Signing Secrets Resolution
-# Guarantees signature parity between Local Builds and GitHub Actions CI.
-# ==============================================================================
-
-# 1. Load signing secrets from .env.signing or .env if present (local environment)
-if [ -f "${PROJECT_ROOT}/.env.signing" ]; then
-  echo "[Signing] Loading credentials from .env.signing..."
-  # shellcheck disable=SC1091
-  set -a
-  source "${PROJECT_ROOT}/.env.signing"
-  set +a
-elif [ -f "${PROJECT_ROOT}/.env" ]; then
-  # shellcheck disable=SC1091
-  set -a
-  source "${PROJECT_ROOT}/.env"
-  set +a
-fi
-
-KEYSTORE_PASS="${ANDROID_KEYSTORE_PASSWORD:-REMOVED_COMPROMISED_PASSWORD}"
-KEY_ALIAS="${ANDROID_KEY_ALIAS:-REMOVED_LEGACY_ALIAS}"
-KEY_PASS="${ANDROID_KEY_PASSWORD:-${KEYSTORE_PASS}}"
-
-if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
-  echo "[Signing] Decoding release signing keystore from ANDROID_KEYSTORE_BASE64..."
-  KEYSTORE="${BUILD_DIR}/release_signing.keystore"
-  echo "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 -d > "${KEYSTORE}"
-  if [ ! -s "${KEYSTORE}" ]; then
-    echo "[WARNING] Decoded keystore is empty! Falling back to repository keystore."
-    KEYSTORE="${PROJECT_ROOT}/scripts/keystore/soko.keystore"
-  fi
-elif [ -n "${ANDROID_KEYSTORE_FILE}" ] && [ -f "${ANDROID_KEYSTORE_FILE}" ]; then
-  echo "[Signing] Using existing signing keystore from ANDROID_KEYSTORE_FILE: ${ANDROID_KEYSTORE_FILE}"
-  KEYSTORE="${ANDROID_KEYSTORE_FILE}"
-else
-  KEYSTORE_DIR="${PROJECT_ROOT}/scripts/keystore"
-  mkdir -p "${KEYSTORE_DIR}"
-  KEYSTORE="${KEYSTORE_DIR}/soko.keystore"
-  if [ -f "${KEYSTORE}" ]; then
-    # Test if provided password works, else fallback to default repo keystore password
-    if ! keytool -list -keystore "${KEYSTORE}" -storepass "${KEYSTORE_PASS}" >/dev/null 2>&1; then
-      echo "Notice: Provided keystore password does not match repo fallback keystore. Using default repository signing credentials."
-      KEYSTORE_PASS="REMOVED_COMPROMISED_PASSWORD"
-      KEY_ALIAS="REMOVED_LEGACY_ALIAS"
-      KEY_PASS="REMOVED_COMPROMISED_PASSWORD"
-    fi
-  else
-    echo "[Signing] Generating persistent signing keystore at ${KEYSTORE}..."
-    keytool -genkeypair -v \
-      -keystore "${KEYSTORE}" \
-      -alias "${KEY_ALIAS}" \
-      -keyalg RSA \
-      -keysize 2048 \
-      -validity 10000 \
-      -storepass "${KEYSTORE_PASS}" \
-      -keypass "${KEY_PASS}" \
-      -dname "CN=Soko, OU=Mobile, O=Soko Ecosystem, L=San Francisco, ST=CA, C=US"
-  fi
-fi
-
-# Print authoritative certificate fingerprint for build verification
-CERT_SHA256="$(keytool -list -v -keystore "${KEYSTORE}" -storepass "${KEYSTORE_PASS}" 2>/dev/null | grep -E "SHA256:|SHA-256:" | head -n 1 | awk '{print $2}' || true)"
-if [ -n "${CERT_SHA256}" ]; then
-  echo "[Signing] Active Certificate SHA-256: ${CERT_SHA256}"
-fi
 
 # ------------------------------------------------------------------------------
 # Helper: Build an APK
@@ -1835,8 +1782,8 @@ EOF
   "${APKSIGNER}" sign \
     --ks "${KEYSTORE}" \
     --ks-key-alias "${KEY_ALIAS}" \
-    --ks-pass "pass:${KEYSTORE_PASS}" \
-    --key-pass "pass:${KEY_PASS}" \
+    --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+    --key-pass env:ANDROID_KEY_PASSWORD \
     --v1-signing-enabled true \
     --v2-signing-enabled true \
     --v3-signing-enabled true \

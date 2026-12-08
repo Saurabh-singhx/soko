@@ -48,6 +48,11 @@ screenshot_p
 .env.local
 .env
 !.env.signing.example
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.keystore.base64
 
 # Application Logs
 logs/

@@ -41,8 +41,8 @@ bash scripts/verify_apk_signature.sh apks/soko-mobile.apk
 
 ### 🔐 APK Release Signing Parity & Verification
 
-To ensure seamless in-place updates without Android "App not installed as package conflicts with an existing package" errors:
-1. **Canonical Keystore**: `scripts/keystore/soko.keystore` is the authoritative signing key.
-2. **Local Environment Secrets**: Run `bash scripts/export_keystore_base64.sh --write-env` to generate `.env.signing` (gitignored).
-3. **CI/CD Parity**: GitHub Actions CI uses the identical `ANDROID_KEYSTORE_BASE64` secret to sign release artifacts.
-4. **Hardware Permissions**: Android APK manifests include `android.permission.CAMERA` with origin-restricted runtime permissions for the Universal QR pairing scanner.
+Release builds require an explicitly supplied protected key and all signing credentials.
+See [release signing setup](../docs/RELEASE_SIGNING.md). The formerly committed key
+must be treated as compromised; removing it does not rotate installed app identities.
+Confirm distribution history before changing signing identities. Verify APKs against
+an independently trusted `ANDROID_SIGNING_CERT_SHA256`, not a repository private key.

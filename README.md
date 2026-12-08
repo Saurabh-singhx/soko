@@ -128,7 +128,7 @@ Whether you need to beam 100MB+ APKs and media files across devices in seconds w
 - **Remote Prompt Turn Dispatching**: Type instructions and send prompts directly from your mobile device. Includes optimistic turn insertion, child process detachment (`child.unref()`), session queueing, and strict CLI `mode`/`effort` allowlists to prevent command injection.
 
 ### 🔐 Android APK Release Signing Parity & Hardware Permissions
-- **Keystore CI/CD Parity**: Local builds (`scripts/build_apks.sh`) and GitHub Actions CI share canonical release keystore credentials via `.env.signing` and `ANDROID_KEYSTORE_BASE64`.
+- **Keystore CI/CD Parity**: Local builds and CI require explicit protected signing inputs; see [release signing setup](docs/RELEASE_SIGNING.md). No repository key or credential fallback is used.
 - **Signature Parity Verifier**: Run `bash scripts/verify_apk_signature.sh [apk]` to confirm signature matches canonical release key before distributing updates.
 - **Hardware Camera Integration**: Companion WebView incorporates camera permissions with origin-restricted runtime approval, enabling live QR scanning.
 
@@ -319,7 +319,7 @@ npm run build:desktop:all
 Generated artifacts will be placed in the `dist-desktop/` directory.
 
 ### Building Android APKs
-Soko features an automated standalone Android build pipeline utilizing `aapt2`, `d8`, `zipalign`, and `apksigner` with persistent release keystore signing:
+Soko features an automated standalone Android build pipeline utilizing `aapt2`, `d8`, `zipalign`, and `apksigner` with explicitly configured release signing (see [setup](docs/RELEASE_SIGNING.md)):
 
 ```bash
 npm run build:apk
