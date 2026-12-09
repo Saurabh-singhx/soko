@@ -11,10 +11,11 @@ Supply these variables through a protected environment or CI secret store:
 | `ANDROID_KEYSTORE_PASSWORD` | Explicit store password. |
 | `ANDROID_KEY_ALIAS` | Explicit private-key alias. |
 | `ANDROID_KEY_PASSWORD` | Explicit key password, even when equal to the store password. |
+| `ANDROID_SIGNING_CERT_SHA256` | Explicit trusted public certificate SHA-256. Missing, malformed, or mismatched fingerprints fail preflight. |
 
-The release workflow uses the base64 option and the three corresponding credential secrets without defaults. Empty example values intentionally fail. For local use, deliberately export values from your protected secret source before `npm run build:apk`. Existing `.env.signing` files are left untouched and must be reviewed before explicit use. Do not paste secrets into command-line arguments or enable shell tracing in the calling shell.
+The release workflow uses the base64 option and the three corresponding credential secrets without defaults. Its public certificate fingerprint is pinned in `.github/workflows/release.yml` and must change only during a reviewed identity migration. Empty example values intentionally fail. For local use, deliberately export values from your protected secret source before `npm run build:apk`. Existing `.env.signing` files are left untouched and must be reviewed before explicit use. Do not paste secrets into command-line arguments or enable shell tracing in the calling shell.
 
-Signing preflight asks `keytool` to sign a disposable certificate request to validate the keystore, private-key alias, and passwords. Signing tools read passwords from environment variable names, not command-line values. The helper suppresses tool diagnostics that could reveal input values. Temporary decoded keys have mode 0600 in a 0700 directory. As with other environment secrets, same-user host processes remain inside the local trust boundary.
+Signing preflight asks `keytool` to sign a disposable certificate request to validate the keystore, private-key alias, and passwords, then checks that alias's certificate against the expected fingerprint. Each produced APK is also checked against the expected signer. Signing tools read passwords from environment variable names, not command-line values. The helper suppresses tool diagnostics that could reveal input values. Temporary decoded keys have mode 0600 in a 0700 directory. As with other environment secrets, same-user host processes remain inside the local trust boundary.
 
 For CI import, `bash scripts/export_keystore_base64.sh /protected/release.keystore /protected/release.keystore.base64` writes only to a new mode-0600 file. It refuses to overwrite an existing file, never generates a key, and never prints the key or passwords. The old `--write-env`/`--env` interface is removed. Import the file through the protected secret-store interface and remove the export when finished.
 
@@ -32,3 +33,16 @@ Load it explicitly with `set +x` followed by `source "$HOME/.config/soko/signing
 Do not source the legacy repository `.env.signing` for new builds. The public fingerprint
 and incomplete backup/CI recovery work are recorded in [SIGNING_RECOVERY.md](SIGNING_RECOVERY.md).
 Local provisioning is not release approval.
+
+## GitHub Actions configuration
+
+Repository: `Saurabh-singhx/soko`. Repository-level **Actions secrets** required:
+
+- `ANDROID_KEYSTORE_BASE64`: base64 encoding of the protected replacement keystore.
+- `ANDROID_KEYSTORE_PASSWORD`: replacement store password.
+- `ANDROID_KEY_ALIAS`: replacement private-key alias.
+- `ANDROID_KEY_PASSWORD`: replacement key password.
+
+The public fingerprint is deliberately checked into the workflow rather than stored as a fifth secret. Configure the four values only through authenticated GitHub secret-management tooling, using standard input rather than command-line values. Never print the base64 key or password. Secret updates should overwrite the corresponding obsolete values; do not add a fallback to old credentials. Existing secrets are not readable back through GitHub, so an accepted API update and metadata timestamps establish upload, while a future controlled signing check establishes runner use.
+
+As of the 2026-12-09 configuration run, GitHub CLI authentication is unavailable and no remote secret updates have been performed. Run `gh auth login --hostname github.com --git-protocol ssh --web` in an owner-controlled terminal before resuming the upload. SSH Git push access alone cannot manage Actions secrets. Do not trigger the publishing release workflow merely to test credential configuration.

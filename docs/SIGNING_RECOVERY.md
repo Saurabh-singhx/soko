@@ -142,3 +142,14 @@ Owner handoff: copy the archive and checksum to the chosen external/cloud destin
 To verify the archive after copying, run `sha256sum -c soko-signing-20261209T165320Z.tar.gpg.sha256` from its directory. To restore, use `gpg --output recovery.tar --decrypt <archive>` in a private working directory and enter the saved password through GnuPG's prompt; never put it directly in a shell command. Restore only into an empty restricted directory, then update the restored environment's keystore path for that location and verify its certificate before use. Do not overwrite the working signing key during recovery.
 
 Step 03b remains open for legacy local/CI signing-input retirement, CI access/configuration, and expected-certificate release gating. No device migration, historical rewrite, push, or release was performed by this backup task.
+
+
+## 2026-12-09 — Actions workflow pin prepared; secret upload blocked
+
+The owner requested GitHub Actions configuration. The release workflow now supplies the replacement public fingerprint explicitly alongside its four existing Actions-secret references. Preflight requires a well-formed fingerprint, exports the selected alias's certificate, and rejects a mismatch. Each finished APK additionally goes through the expected-signer verifier. Local protected credentials pass the new gate.
+
+Seven signing regression groups passed, including missing/empty/malformed/wrong fingerprints and normalized uppercase/colon formatting. Bash syntax, parsed workflow YAML, exact secret references, fingerprint equality with the public local certificate, and unchanged tag/manual release triggers were checked. agy supplied a generic test checklist without source or secrets.
+
+**Remote secret configuration has not been completed:** `gh auth status --hostname github.com` reports no login, both inside and outside the sandbox. SSH Git access works but is insufficient for Actions-secret management. The owner was asked to run `gh auth login --hostname github.com --git-protocol ssh --web`; no credentials should be pasted into chat. After login, send only the replacement keystore (base64), alias, and passwords to the four named repository Actions secrets through standard input, inspect update metadata, and record the result. No old secret values were retrieved or printed, and no secret upload was attempted without authentication.
+
+The certificate gate is now implemented; CI secret migration and legacy local-input retirement remain open. No release workflow was dispatched and no release/tag was created.

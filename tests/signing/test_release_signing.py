@@ -19,7 +19,7 @@ class ReleaseSigningTests(unittest.TestCase):
         cls.work = Path(cls.temp.name)
         cls.key = cls.work / 'fixture key.jks'
         cls.env = {k: v for k, v in os.environ.items()
-                   if not k.startswith('ANDROID_KEY')}
+                   if not k.startswith('ANDROID_KEY') and k != 'ANDROID_SIGNING_CERT_SHA256'}
         cls.env.update(ANDROID_KEYSTORE_FILE=str(cls.key),
                        ANDROID_KEYSTORE_PASSWORD='fixture-store-73921',
                        ANDROID_KEY_PASSWORD='fixture-private-84652',
@@ -32,6 +32,11 @@ class ReleaseSigningTests(unittest.TestCase):
                        env=cls.env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         cls.encoded = base64.b64encode(cls.key.read_bytes()).decode()
         cls.original_hash = hashlib.sha256(cls.key.read_bytes()).hexdigest()
+        cert = subprocess.run(['keytool', '-exportcert', '-keystore', str(cls.key),
+                               '-alias', cls.env['ANDROID_KEY_ALIAS'], '-storepass:env',
+                               'ANDROID_KEYSTORE_PASSWORD'], env=cls.env, check=True,
+                              capture_output=True).stdout
+        cls.env['ANDROID_SIGNING_CERT_SHA256'] = hashlib.sha256(cert).hexdigest()
 
     @classmethod
     def tearDownClass(cls):
@@ -84,6 +89,14 @@ prepare_release_signing
         self.run_helper({'ANDROID_KEYSTORE_FILE': str(self.work)}, success=False)
         for encoded in ['invalid-sentinel-BASE64!', ' ', base64.b64encode(b'not a key').decode()]:
             self.run_helper({'ANDROID_KEYSTORE_FILE': None, 'ANDROID_KEYSTORE_BASE64': encoded}, success=False)
+
+    def test_expected_certificate_is_required_and_enforced(self):
+        for fingerprint in [None, '', 'malformed', '0' * 64]:
+            with self.subTest(fingerprint=fingerprint):
+                self.run_helper({'ANDROID_SIGNING_CERT_SHA256': fingerprint}, success=False)
+        fingerprint = self.env['ANDROID_SIGNING_CERT_SHA256']
+        formatted = ':'.join(fingerprint[i:i+2].upper() for i in range(0, 64, 2))
+        self.run_helper({'ANDROID_SIGNING_CERT_SHA256': formatted})
 
     def test_build_fails_before_side_effects_without_explicit_inputs(self):
         # The real repository contains an old ignored .env.signing; it must not

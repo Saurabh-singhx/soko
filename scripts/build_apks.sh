@@ -1792,6 +1792,8 @@ EOF
 
   # 10. Verify signature
   "${APKSIGNER}" verify --verbose "${FINAL_OUT}"
+  # Verify the produced artifact's signer, not just that its signature is valid.
+  ANDROID_HOME="${SDK_HOME}" bash "${PROJECT_ROOT}/scripts/verify_apk_signature.sh" "${FINAL_OUT}"
   echo "Successfully generated signed APK: ${FINAL_OUT} ($(du -h "${FINAL_OUT}" | cut -f1))"
 }
 

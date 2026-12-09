@@ -248,7 +248,7 @@ Done when: all release criteria have evidence and independent-review findings ar
 ## Progress and handoff
 
 Current state: **Steps 01–02 complete; Step 03a complete; Step 03b local identity and encrypted backup recovery verified, CI/input migration pending; Steps 04–22 pending**.
-Next run: **finish Step 03b only — signing-input retirement, CI migration, and expected-certificate gating**. Local encrypted backup recovery is verified; the owner will copy it off-machine later. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
+Next run: **finish Step 03b only — authenticated CI secret upload and legacy signing-input retirement**. Expected-certificate gating is implemented and locally tested. Local encrypted backup recovery is verified; the owner will copy it off-machine later. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -311,6 +311,13 @@ Next run: **finish Step 03b only — signing-input retirement, CI migration, and
 - Working key and encrypted backup are currently on the same computer. Off-machine copying and separate password storage are owner follow-ups, not completed disaster-recovery protection.
 - Documentation updated with paths, public checksum, recovery instructions, and remaining Step 03b work. No application tests rerun for this backup/docs task; actual backup recovery was exercised.
 - Remaining: legacy local/CI input retirement, CI access/configuration, and expected-certificate gate. No push, release, history rewrite, or Step 03c work.
+
+### 2026-12-09 — Actions signing gate implemented; authentication needed
+
+- User requested Actions configuration. Workflow pins the new public certificate fingerprint; preflight rejects missing/malformed/mismatched pins and the APK builder verifies each output signer.
+- Validation: all seven signing regression groups passed; local replacement identity passed the stricter preflight; Bash syntax, workflow YAML, secret references, expected fingerprint, and unchanged release triggers verified. agy provided a generic test checklist only.
+- Blocker: GitHub CLI is not authenticated, including outside the sandbox. Owner login requested. No remote secrets have been set; do not report Actions signing as fully configured until upload metadata and subsequent runner validation are available.
+- Changes include workflow/helper/test updates and documentation. No release workflow dispatch, tag, or release. Step 03b remains open; Step 03c not started.
 
 Append one record per implementation run:
 

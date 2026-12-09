@@ -91,6 +91,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Public certificate pin: update only during a reviewed identity migration.
+          ANDROID_SIGNING_CERT_SHA256: '86b54efea8477adf9b09bf9b7405d2ca12a5f5a3173912f7c742febf739cfbed'
         run: |
           bash scripts/build_apks.sh
 
