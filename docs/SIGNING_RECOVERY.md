@@ -1,13 +1,13 @@
 # Android signing recovery — Step 03
 
 Prepared 2026-12-09 against `b396d25b89423438b34978dd81778d85779105ee`.
-Status: **03a complete; 03b local replacement identity provisioned and verified; encrypted backup and CI migration pending. Installation migration and history cleanup not executed.**
+Status: **03a complete; 03b local replacement identity provisioned and verified; local encrypted backup/recovery verified; CI migration pending. Installation migration and history cleanup not executed.**
 
 ## Owner facts and chosen direction
 
 The owner confirmed on 2026-12-09 that they are the only person using the Android app and it has never been enrolled in Google Play. GitHub APK publication is independently confirmed below. Therefore Play upload-key reset and Play app-signing-key upgrade are not the current recovery path.
 
-The owner approved a fresh reinstall on 2026-12-09. Use a newly provisioned, protected direct-distribution signing identity; preserve any needed data before uninstalling. In-place update continuity is not required. The owner selected `~/.config/soko/signing`; the replacement identity has now been provisioned and locally verified there. A separate encrypted backup and CI migration remain outstanding. No device uninstall or CI-secret change has been performed.
+The owner approved a fresh reinstall on 2026-12-09. Use a newly provisioned, protected direct-distribution signing identity; preserve any needed data before uninstalling. In-place update continuity is not required. The owner selected `~/.config/soko/signing`; the replacement identity has now been provisioned and locally verified there. A local encrypted backup has been created and recovery-tested; off-machine copying and CI migration remain outstanding. No device uninstall or CI-secret change has been performed.
 
 The existing IDs are `com.soko.mobile`, `com.soko.companion`, and `com.soko.desktop` (from the local APK baseline). A fresh reinstall can keep these IDs; changing the certificate does not automatically require a new application ID. Uninstalling may remove app data. Do not describe a newly signed APK as an in-place update without device evidence.
 
@@ -53,7 +53,7 @@ Execute only one substep per run; do not treat preparing this procedure as compl
 
 ### 03b — Approve and provision the protected replacement identity
 
-Fresh reinstall and local key location are approved. The owner-controlled directory `~/.config/soko/signing` has been created and the replacement key validated. Do not generate another identity on resume. Complete the separate encrypted backup/recovery check and obtain access for external CI changes before closing 03b.
+Fresh reinstall and local key location are approved. The owner-controlled directory `~/.config/soko/signing` has been created and the replacement key validated. Do not generate another identity on resume. The owner-approved local encrypted backup/recovery check is complete; off-machine copying remains an owner follow-up. Obtain access for external CI changes and finish obsolete-input retirement/gating before closing 03b.
 
 1. Record the installed package versions, Android OS versions, and public signing certificates on the owner's devices. Back up required settings/data using supported export methods; never copy private signing keys into an app backup.
 2. Select a restricted location outside the repository and synchronized folders, or a signing service. Generate a new identity without overwriting any existing key. Keep passwords in the protected secret store; record only alias, public fingerprint, custodian, and storage reference in project docs.
@@ -109,7 +109,7 @@ Owner approved the local storage path. The directory was absent before provision
 | Local environment | `credentials.env`, mode 0600; explicit loading required |
 | Public certificate | `certificate.der` and `certificate.sha256` |
 | Public certificate SHA-256 | `86b54efea8477adf9b09bf9b7405d2ca12a5f5a3173912f7c742febf739cfbed` |
-| Backup status | Separate encrypted backup destination and recovery verification pending |
+| Backup status | Local encrypted archive and recovery check completed; owner will copy off-machine later |
 | CI status | External CI secrets/access not changed or verified |
 
 All files have mode 0600 and the current user's ownership. The environment file provides the explicit keystore path, alias, passwords, and expected public fingerprint, and clears any inherited base64 keystore input. It remains outside the repository. To load it locally without tracing:
@@ -122,3 +122,23 @@ source "$HOME/.config/soko/signing/credentials.env"
 Validation: signing preflight passed; a generated minimal APK was signed with the replacement key and passed the repository verifier against the expected certificate; temporary fixture files were removed. Reloading the saved environment independently passed preflight and certificate fingerprint comparison. All six existing signing regression groups passed with real fixture signing enabled. agy supplied a generic checklist only and received no secret material.
 
 This verifies the working copy of the key, not backup recovery. No release APK, device install/uninstall, CI-secret update, old-key deletion, or historical rewrite occurred. The ignored repository `.env.signing` still needs secure local retirement/review, and the expected-certificate release gate needs verification before CI activation. Keep 03b open. Next action is to select a separate owner-controlled encrypted backup destination, prove restoration, then finish local/CI input retirement and gating; do not re-provision this key.
+
+
+## 2026-12-09 — Encrypted local backup created and recovery verified
+
+The owner requested a local encrypted file for later copying. Created:
+
+- Archive: `~/soko-signing-backups/soko-signing-20261209T165320Z.tar.gpg`
+- Checksum sidecar: the same archive path with `.sha256` appended.
+- Separate random decryption password: `~/.config/soko/signing/backup-passphrase.txt` (mode 0600). The password is not inside the archive or repository and was never printed.
+- Archive SHA-256: `b7a0308313e535d752914a12ab891c5046491ca4c62760b975fb12ffaae5ad36`.
+
+The archive uses GnuPG AES-256 symmetric encryption with iterated/salted password derivation. It contains `release.keystore`, `credentials.env`, `certificate.der`, and `certificate.sha256`. Backup directory permissions are 0700; archive, checksum, and password files are 0600.
+
+Recovery validation decrypted into private temporary storage, compared every restored file byte-for-byte, generated a certificate request using the restored private key/passwords, and checked the recovered public certificate against the expected fingerprint. All passed; temporary plaintext and temporary GnuPG state were removed. No new signing identity was generated and no existing file was overwritten.
+
+Owner handoff: copy the archive and checksum to the chosen external/cloud destination when ready, and save the decryption password separately in a trusted password manager or separate secure location. Losing the password makes the archive unusable. Both current copies are on this computer, so they do not yet protect against loss of this machine/disk. This limitation was accepted for temporary storage; off-machine copying remains pending.
+
+To verify the archive after copying, run `sha256sum -c soko-signing-20261209T165320Z.tar.gpg.sha256` from its directory. To restore, use `gpg --output recovery.tar --decrypt <archive>` in a private working directory and enter the saved password through GnuPG's prompt; never put it directly in a shell command. Restore only into an empty restricted directory, then update the restored environment's keystore path for that location and verify its certificate before use. Do not overwrite the working signing key during recovery.
+
+Step 03b remains open for legacy local/CI signing-input retirement, CI access/configuration, and expected-certificate release gating. No device migration, historical rewrite, push, or release was performed by this backup task.

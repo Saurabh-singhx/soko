@@ -247,8 +247,8 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 complete; Step 03a complete; Step 03b local identity provisioned/verified, backup and CI work pending; Steps 04–22 pending**.
-Next run: **finish Step 03b only — encrypted backup/recovery and signing-input migration**. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
+Current state: **Steps 01–02 complete; Step 03a complete; Step 03b local identity and encrypted backup recovery verified, CI/input migration pending; Steps 04–22 pending**.
+Next run: **finish Step 03b only — signing-input retirement, CI migration, and expected-certificate gating**. Local encrypted backup recovery is verified; the owner will copy it off-machine later. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -303,6 +303,14 @@ Next run: **finish Step 03b only — encrypted backup/recovery and signing-input
 - agy provided a generic provisioning checklist only. Documentation records public metadata and local loading instructions; no private material committed.
 - Remaining: separate encrypted backup destination/recovery test, retirement/review of ignored legacy local credentials, external CI access/secret migration, and verification of the expected-certificate release gate. Step 03b remains open; do not generate another key on resume.
 - No application reinstall, release build/publication, push, or history rewrite. Step 03c not started.
+
+### 2026-12-09 — Step 03b local encrypted backup verified
+
+- Owner requested an encrypted local file to copy later. Created `~/soko-signing-backups/soko-signing-20261209T165320Z.tar.gpg` and SHA-256 sidecar; separate random password is in `~/.config/soko/signing/backup-passphrase.txt`. All remain outside Git with restricted permissions.
+- Recovery check: decrypted archive, exact restoration of all four signing files, signing operation with restored private key, and expected certificate comparison passed. Temporary decrypted files removed; no secrets printed or committed.
+- Working key and encrypted backup are currently on the same computer. Off-machine copying and separate password storage are owner follow-ups, not completed disaster-recovery protection.
+- Documentation updated with paths, public checksum, recovery instructions, and remaining Step 03b work. No application tests rerun for this backup/docs task; actual backup recovery was exercised.
+- Remaining: legacy local/CI input retirement, CI access/configuration, and expected-certificate gate. No push, release, history rewrite, or Step 03c work.
 
 Append one record per implementation run:
 
