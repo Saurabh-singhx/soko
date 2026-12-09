@@ -7,7 +7,7 @@ Status: **03a evidence and procedure complete; identity replacement and history 
 
 The owner confirmed on 2026-12-09 that they are the only person using the Android app and it has never been enrolled in Google Play. GitHub APK publication is independently confirmed below. Therefore Play upload-key reset and Play app-signing-key upgrade are not the current recovery path.
 
-Recommended next action: use a newly provisioned, protected direct-distribution signing identity and reinstall the owner's apps after backing up any needed data. Owner acceptance of reinstall/data migration is still pending. Until that is answered, do not change installed apps, application IDs, production signing keys, or CI secrets. If preserving an in-place update is required, stop and design/test that path against the actual installed signer and OS instead.
+The owner approved a fresh reinstall on 2026-12-09. Use a newly provisioned, protected direct-distribution signing identity; preserve any needed data before uninstalling. In-place update continuity is not required. Protected key storage and the separate encrypted backup destination still need to be established before provisioning. No device uninstall or CI-secret change has been performed.
 
 The existing IDs are `com.soko.mobile`, `com.soko.companion`, and `com.soko.desktop` (from the local APK baseline). A fresh reinstall can keep these IDs; changing the certificate does not automatically require a new application ID. Uninstalling may remove app data. Do not describe a newly signed APK as an in-place update without device evidence.
 
@@ -53,7 +53,7 @@ Execute only one substep per run; do not treat preparing this procedure as compl
 
 ### 03b — Approve and provision the protected replacement identity
 
-Prerequisites: confirm fresh reinstall versus preserved installation, identify the protected secret-store/custodian and encrypted backup destination, and obtain access for any external CI changes.
+Prerequisites: fresh reinstall is approved; identify the protected secret-store/custodian and encrypted backup destination, and obtain access for any external CI changes. Proposed local key directory: `~/.config/soko/signing` with restricted permissions, outside Git. A separate owner-controlled encrypted backup and recovery check remain required; the directory has not been created.
 
 1. Record the installed package versions, Android OS versions, and public signing certificates on the owner's devices. Back up required settings/data using supported export methods; never copy private signing keys into an app backup.
 2. Select a restricted location outside the repository and synchronized folders, or a signing service. Generate a new identity without overwriting any existing key. Keep passwords in the protected secret store; record only alias, public fingerprint, custodian, and storage reference in project docs.
@@ -93,4 +93,4 @@ Record the replacement public fingerprint, private-storage/backup owners, succes
 
 ## Validation and execution boundary
 
-This run performed read-only Git/API queries, nine public APK signature checks, official-guidance review, and documentation checks. No private key was generated/read/exported, no application was installed/uninstalled, no secrets or release settings were changed, and no refs were rewritten. The owner clarified sole usage and no Google Play enrollment. Fresh-reinstall acceptance and protected storage/access decisions remain open. Only this documentation update is authorized for a normal commit at the end of the run; no push or release is part of this run.
+This run performed read-only Git/API queries, nine public APK signature checks, official-guidance review, and documentation checks. No private key was generated/read/exported, no application was installed/uninstalled, no secrets or release settings were changed, and no refs were rewritten. The owner clarified sole usage and no Google Play enrollment. Fresh reinstall is now approved; protected storage/backup and access decisions remain open. Only this documentation update is authorized for a normal commit at the end of the run; no push or release is part of this run.

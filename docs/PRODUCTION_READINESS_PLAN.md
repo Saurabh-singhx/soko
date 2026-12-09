@@ -55,7 +55,7 @@ Depends on: 01–02 and distribution evidence.
 
 Done when: recovery actions and migration evidence are recorded. If owner/store access or approval is missing, leave this step blocked; repository cleanup alone cannot close S-01.
 
-This step is split into one-run substeps in [SIGNING_RECOVERY.md](SIGNING_RECOVERY.md): 03a evidence/procedure (complete), 03b protected replacement identity, 03c installation migration, 03d coordinated history cleanup, and 03e evidence review. Next is 03b after reinstall/storage decisions; never execute multiple substeps in one run.
+This step is split into one-run substeps in [SIGNING_RECOVERY.md](SIGNING_RECOVERY.md): 03a evidence/procedure (complete), 03b protected replacement identity, 03c installation migration, 03d coordinated history cleanup, and 03e evidence review. Next is 03b after protected storage/backup decisions; never execute multiple substeps in one run.
 
 ### 04 — Define the transport and capability threat model (S-02/S-04/S-06/B-03)
 
@@ -248,7 +248,7 @@ Done when: all release criteria have evidence and independent-review findings ar
 ## Progress and handoff
 
 Current state: **Steps 01–02 complete; Step 03a complete; Step 03 remains in progress, awaiting 03b prerequisites; Steps 04–22 pending**.
-Next run: **Step 03b only — protected replacement signing identity**, after confirming reinstall/data needs and protected storage/access. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
+Next run: **Step 03b only — protected replacement signing identity**, after confirming protected storage/backup and access. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -286,6 +286,14 @@ Next run: **Step 03b only — protected replacement signing identity**, after co
 - Limits: GitHub CLI is unauthenticated; public API and Git reads worked. Private settings/CI secrets/device state not inspected. No key generation/rotation, CI-secret changes, installed-app changes, history rewrite, push, or release.
 - Step 03 is not complete: 03b needs explicit reinstall/storage decisions, followed by migration and cleanup evidence. Scope divided into bounded substeps; 03a is the only substep worked this run.
 - Stop: 03b and Step 04 were not started.
+
+### 2026-12-09 — Step 03b prerequisite update
+
+- Owner explicitly approved a fresh reinstall; in-place signing-update continuity is no longer required. No device was changed.
+- Proposed local key location: `~/.config/soko/signing`, outside Git with restricted permissions. Separate encrypted backup destination/method requested; answer pending. No key or password has been generated, and no secret-store/CI changes were made.
+- Updated recovery procedure to reflect the approval. Step 03b remains open until protected storage, backup recovery, and signing configuration are established and verified.
+- Validation: documentation consistency and diff whitespace only; no executable changes or test rerun.
+- Stop: waiting for the backup/storage decision; Step 03c not started.
 
 Append one record per implementation run:
 
