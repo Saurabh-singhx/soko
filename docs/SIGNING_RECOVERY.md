@@ -1,13 +1,13 @@
 # Android signing recovery — Step 03
 
 Prepared 2026-12-09 against `b396d25b89423438b34978dd81778d85779105ee`.
-Status: **03a complete; 03b local replacement identity provisioned and verified; local encrypted backup/recovery verified; CI migration pending. Installation migration and history cleanup not executed.**
+Status: **03a complete; 03b local replacement identity provisioned and verified; local encrypted backup/recovery verified; Actions secrets updated; legacy local-input retirement and runner validation pending. Installation migration and history cleanup not executed.**
 
 ## Owner facts and chosen direction
 
 The owner confirmed on 2026-12-09 that they are the only person using the Android app and it has never been enrolled in Google Play. GitHub APK publication is independently confirmed below. Therefore Play upload-key reset and Play app-signing-key upgrade are not the current recovery path.
 
-The owner approved a fresh reinstall on 2026-12-09. Use a newly provisioned, protected direct-distribution signing identity; preserve any needed data before uninstalling. In-place update continuity is not required. The owner selected `~/.config/soko/signing`; the replacement identity has now been provisioned and locally verified there. A local encrypted backup has been created and recovery-tested; off-machine copying and CI migration remain outstanding. No device uninstall or CI-secret change has been performed.
+The owner approved a fresh reinstall on 2026-12-09. Use a newly provisioned, protected direct-distribution signing identity; preserve any needed data before uninstalling. In-place update continuity is not required. The owner selected `~/.config/soko/signing`; the replacement identity has now been provisioned and locally verified there. A local encrypted backup has been created and recovery-tested; off-machine copying and legacy local-input retirement remain outstanding; repository Actions secrets have been updated. No device uninstall or CI-secret change has been performed.
 
 The existing IDs are `com.soko.mobile`, `com.soko.companion`, and `com.soko.desktop` (from the local APK baseline). A fresh reinstall can keep these IDs; changing the certificate does not automatically require a new application ID. Uninstalling may remove app data. Do not describe a newly signed APK as an in-place update without device evidence.
 
@@ -110,7 +110,7 @@ Owner approved the local storage path. The directory was absent before provision
 | Public certificate | `certificate.der` and `certificate.sha256` |
 | Public certificate SHA-256 | `86b54efea8477adf9b09bf9b7405d2ca12a5f5a3173912f7c742febf739cfbed` |
 | Backup status | Local encrypted archive and recovery check completed; owner will copy off-machine later |
-| CI status | External CI secrets/access not changed or verified |
+| CI status | Four repository Actions secrets updated 2026-12-09; remote workflow pin verified; runner validation pending |
 
 All files have mode 0600 and the current user's ownership. The environment file provides the explicit keystore path, alias, passwords, and expected public fingerprint, and clears any inherited base64 keystore input. It remains outside the repository. To load it locally without tracing:
 
@@ -153,3 +153,21 @@ Seven signing regression groups passed, including missing/empty/malformed/wrong 
 **Remote secret configuration has not been completed:** `gh auth status --hostname github.com` reports no login, both inside and outside the sandbox. SSH Git access works but is insufficient for Actions-secret management. The owner was asked to run `gh auth login --hostname github.com --git-protocol ssh --web`; no credentials should be pasted into chat. After login, send only the replacement keystore (base64), alias, and passwords to the four named repository Actions secrets through standard input, inspect update metadata, and record the result. No old secret values were retrieved or printed, and no secret upload was attempted without authentication.
 
 The certificate gate is now implemented; CI secret migration and legacy local-input retirement remain open. No release workflow was dispatched and no release/tag was created.
+
+
+## 2026-12-09 — GitHub Actions secrets configured
+
+After the owner completed GitHub CLI login, authenticated repository permissions confirmed administrative access to `Saurabh-singhx/soko`. Revalidated the protected local keystore, credentials, and replacement certificate before uploading. Each value was passed directly to `gh secret set --app actions --repo Saurabh-singhx/soko` through standard input; no key or password was printed, committed, or sent to agy.
+
+GitHub accepted all four updates and returned these repository-secret metadata timestamps:
+
+| Actions secret | Updated at (UTC) |
+| --- | --- |
+| ANDROID_KEYSTORE_BASE64 | 2026-12-09T17:08:04Z |
+| ANDROID_KEYSTORE_PASSWORD | 2026-12-09T17:08:05Z |
+| ANDROID_KEY_ALIAS | 2026-12-09T17:08:06Z |
+| ANDROID_KEY_PASSWORD | 2026-12-09T17:08:07Z |
+
+Read the remote `master` workflow through the API and confirmed it exactly matches the tested local file, including the replacement public certificate pin. The existing named repository secrets were replaced; no unrelated secrets or account settings were changed. GitHub cannot return stored secret values, so these checks establish accepted upload and metadata, not execution inside a runner.
+
+Actions signing configuration is now stored. No workflow was manually dispatched, no release APK built, and no tag/release created. Legacy local `.env.signing` retirement/review and a controlled runner validation remain before closing Step 03b; installation migration and historical cleanup remain separate substeps. The owner still needs to copy the encrypted backup and retain its password separately off-machine.

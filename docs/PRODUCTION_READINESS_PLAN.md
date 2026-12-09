@@ -247,8 +247,8 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 complete; Step 03a complete; Step 03b local identity and encrypted backup recovery verified, CI/input migration pending; Steps 04–22 pending**.
-Next run: **finish Step 03b only — authenticated CI secret upload and legacy signing-input retirement**. Expected-certificate gating is implemented and locally tested. Local encrypted backup recovery is verified; the owner will copy it off-machine later. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
+Current state: **Steps 01–02 complete; Step 03a complete; Step 03b local identity/backup verified and Actions secrets configured; legacy local-input retirement and runner validation pending; Steps 04–22 pending**.
+Next run: **finish Step 03b only — legacy local signing-input retirement and controlled runner validation**. Repository Actions secrets are uploaded; expected-certificate gating is implemented and locally tested. Local encrypted backup recovery is verified; the owner will copy it off-machine later. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -318,6 +318,14 @@ Next run: **finish Step 03b only — authenticated CI secret upload and legacy s
 - Validation: all seven signing regression groups passed; local replacement identity passed the stricter preflight; Bash syntax, workflow YAML, secret references, expected fingerprint, and unchanged release triggers verified. agy provided a generic test checklist only.
 - Blocker: GitHub CLI is not authenticated, including outside the sandbox. Owner login requested. No remote secrets have been set; do not report Actions signing as fully configured until upload metadata and subsequent runner validation are available.
 - Changes include workflow/helper/test updates and documentation. No release workflow dispatch, tag, or release. Step 03b remains open; Step 03c not started.
+
+### 2026-12-09 — Actions secrets uploaded and configuration verified
+
+- User completed GitHub login. Verified repository administrative permissions and revalidated the protected local signing identity before upload.
+- Updated exactly `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` as repository Actions secrets in `Saurabh-singhx/soko` through standard input. GitHub confirmed updates at 17:08:04Z–17:08:07Z; no secret values printed or committed.
+- Read remote master workflow and confirmed byte equality with the tested local workflow and the replacement public certificate pin. No unrelated secret/account changes.
+- Configuration stored successfully; runner use is untested because no release workflow was dispatched. No tag/release created. Local legacy credential retirement and controlled runner validation remain open; Step 03b not yet closed.
+- Documentation updated to replace the prior authentication blocker with upload evidence. No application tests rerun: executable code is unchanged from the seven-group passing run.
 
 Append one record per implementation run:
 
