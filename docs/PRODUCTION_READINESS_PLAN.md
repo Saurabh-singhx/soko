@@ -23,7 +23,7 @@ Electron is the desktop package entry point, but Tauri configuration and depende
 
 ## Ordered steps
 
-Steps 01–02 are complete; Steps 03–22 are pending. Dependencies are cumulative in the default sequence; explicit dependencies identify especially important boundaries. See [the initial baseline](PRODUCTION_READINESS_BASELINE.md) before relying on historical audit claims: WebSocket buffering/masking and macOS release configuration have changed. Later progress entries record changes since that baseline.
+Steps 01–02 are complete; Step 03a preparation is complete, with Step 03 recovery still in progress; Steps 04–22 are pending. Dependencies are cumulative in the default sequence; explicit dependencies identify especially important boundaries. See [the initial baseline](PRODUCTION_READINESS_BASELINE.md) before relying on historical audit claims: WebSocket buffering/masking and macOS release configuration have changed. Later progress entries record changes since that baseline.
 
 ### 01 — Establish the current baseline and release scope
 
@@ -54,6 +54,8 @@ Depends on: 01–02 and distribution evidence.
 3. With required authorization and owner access, perform supported key migration and history cleanup, then verify installation/update continuity and artifact signer identity. Never overwrite an existing private key implicitly.
 
 Done when: recovery actions and migration evidence are recorded. If owner/store access or approval is missing, leave this step blocked; repository cleanup alone cannot close S-01.
+
+This step is split into one-run substeps in [SIGNING_RECOVERY.md](SIGNING_RECOVERY.md): 03a evidence/procedure (complete), 03b protected replacement identity, 03c installation migration, 03d coordinated history cleanup, and 03e evidence review. Next is 03b after reinstall/storage decisions; never execute multiple substeps in one run.
 
 ### 04 — Define the transport and capability threat model (S-02/S-04/S-06/B-03)
 
@@ -245,8 +247,8 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 complete; Steps 03–22 pending**.
-Next run: **Step 03 only — signing identity recovery**. Start by preparing the migration procedure and identifying distribution/owner prerequisites; do not rotate keys or rewrite history without the required evidence and authorization.
+Current state: **Steps 01–02 complete; Step 03a complete; Step 03 remains in progress, awaiting 03b prerequisites; Steps 04–22 pending**.
+Next run: **Step 03b only — protected replacement signing identity**, after confirming reinstall/data needs and protected storage/access. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -272,6 +274,18 @@ Next run: **Step 03 only — signing identity recovery**. Start by preparing the
 - Limits: no production APK rebuild, release publication, external CI-secret change, Windows execution, full history cleanup, or key rotation. ShellCheck was unavailable. Existing ignored local `.env.signing` was deliberately left untouched and is no longer automatically consumed. Explicitly providing the old identity is still possible; Step 03 must resolve identity recovery and continuity. Current-tree cleanup alone does not close S-01.
 - Next eligible step: 03. Its owner/distribution prerequisites are listed in the baseline; prepare concrete recovery work before requesting any required authorization.
 - Stop: Step 03 was not started.
+
+### 2026-12-09 — Step 03a complete; recovery remains open
+
+- Base revision: `b396d25b89423438b34978dd81778d85779105ee`; Steps 01–02 were committed and pushed previously. This run changes documentation only and will create a normal local commit as requested, without pushing or releasing.
+- Evidence and procedure: [SIGNING_RECOVERY.md](SIGNING_RECOVERY.md). Remote heads/tags confirmed through SSH; public release metadata retrieved without authentication; nine public release APKs signature-verified successfully using SDK 36.0.0 and deleted from temporary storage afterward.
+- Finding: historical key remains reachable in main/backup/tag histories. Published v1.0.1, v1.0.2, and v1.0.5 APKs use three distinct signer fingerprints. This supersedes the baseline's unknown public distribution status; no installation continuity was inferred.
+- Owner clarified that only they use the app and it has never been enrolled in Google Play. Direct-distribution identity replacement is the applicable path; fresh reinstall/data preservation and protected-storage decisions remain pending.
+- agy: generic recovery checklist completed without repository/key payloads. Official Android/GitHub guidance reviewed locally to correct oversimplified rotation assumptions.
+- Validation: public APK checks all exit 0; document links/coverage and diff whitespace checked before commit. No application test rerun needed for documentation-only changes.
+- Limits: GitHub CLI is unauthenticated; public API and Git reads worked. Private settings/CI secrets/device state not inspected. No key generation/rotation, CI-secret changes, installed-app changes, history rewrite, push, or release.
+- Step 03 is not complete: 03b needs explicit reinstall/storage decisions, followed by migration and cleanup evidence. Scope divided into bounded substeps; 03a is the only substep worked this run.
+- Stop: 03b and Step 04 were not started.
 
 Append one record per implementation run:
 

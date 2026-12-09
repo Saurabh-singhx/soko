@@ -1,0 +1,96 @@
+# Android signing recovery — Step 03
+
+Prepared 2026-12-09 against `b396d25b89423438b34978dd81778d85779105ee`.
+Status: **03a evidence and procedure complete; identity replacement and history cleanup not executed**.
+
+## Owner facts and chosen direction
+
+The owner confirmed on 2026-12-09 that they are the only person using the Android app and it has never been enrolled in Google Play. GitHub APK publication is independently confirmed below. Therefore Play upload-key reset and Play app-signing-key upgrade are not the current recovery path.
+
+Recommended next action: use a newly provisioned, protected direct-distribution signing identity and reinstall the owner's apps after backing up any needed data. Owner acceptance of reinstall/data migration is still pending. Until that is answered, do not change installed apps, application IDs, production signing keys, or CI secrets. If preserving an in-place update is required, stop and design/test that path against the actual installed signer and OS instead.
+
+The existing IDs are `com.soko.mobile`, `com.soko.companion`, and `com.soko.desktop` (from the local APK baseline). A fresh reinstall can keep these IDs; changing the certificate does not automatically require a new application ID. Uninstalling may remove app data. Do not describe a newly signed APK as an in-place update without device evidence.
+
+## Evidence gathered this run
+
+- `git ls-remote --heads --tags origin` confirmed remote `main` at `59410fdcfa8241ca7dd0690b2333f21851a42535`, `master` at `b396d25b89423438b34978dd81778d85779105ee`, and tags `v1.0.1`–`v1.0.5`.
+- Local path history first adds the repository keystore at `d26d63c` (2026-10-17) and the encoded signing example at `31a344e` (2026-11-07). Commit dates are metadata, not proof of first public exposure.
+- Local `main`, `origin/main`, and `backup/master-latest-20261124` still contain both historical paths. Tags `v1.0.3`–`v1.0.5` contain the key; `v1.0.4`–`v1.0.5` also contain the signing example. `master` removed the key but retains the safe placeholder example. Every descendant may still reach old blobs through history.
+- Public [GitHub release metadata](https://api.github.com/repos/Saurabh-singhx/soko/releases?per_page=100) returned published releases `v1.0.1`, `v1.0.2`, and `v1.0.5`. The initial snapshot reported four downloads for each v1.0.1 APK, zero for the other six APKs. Counts are not install counts and may include owner/automation activity; this review's later downloads may change them.
+- Nine public APKs were downloaded to disposable temporary storage, inspected with SDK 36.0.0 `apksigner verify --print-certs`, and removed automatically. All verified with exit 0; none was installed or executed.
+- GitHub CLI lacks authentication in this environment. Public API reads and Git SSH reads succeeded. No authenticated repository settings, CI secret contents, private release metadata, forks, PR refs, or installed-device state were inspected. `git-filter-repo` is not installed/on PATH.
+- `agy` supplied a generic recovery checklist without receiving repository contents or key material. Its simplified legacy-platform and Play-upgrade advice was checked against official sources; the procedure below uses current source guidance instead.
+
+### Published certificate identities
+
+All three APK names within each release share that release's certificate:
+
+| Release | Certificate SHA-256 |
+| --- | --- |
+| v1.0.1 | `6d3be6b7ce52cbce132ef4aa035639ead7fea8df31445131301749b3bcfb8b00` |
+| v1.0.2 | `2bb8e8d76f8f07a7494f31bbd077b88bea43ed9b1a91aa2fa954f79ee324f1b1` |
+| v1.0.5 | `a4ebd2eb8285a6b4a08991ec81adcff9e049b9a27e2c0042be056521e450db84` |
+
+The v1.0.5 certificate matches the local artifacts recorded in the baseline and the old verifier's expected public fingerprint. Different published certificates require separate install/upgrade tests; no signing lineage or cross-release update continuity was established. Signature validity does not establish uncompromised signing or safe app contents.
+
+### Downloaded artifact hashes
+
+| Release | APK | File SHA-256 |
+| --- | --- | --- |
+| v1.0.1 | soko-desktop.apk | `3d5a87c00440783151b63f1d17af7ba9dc35eb88f70fa7da962d715ca9ee6643` |
+| v1.0.1 | soko-mobile-lite.apk | `b260e95606cfd40bd6fb4109cc0fe73b535764f443b35b85d4fab31bc53f6312` |
+| v1.0.1 | soko-mobile.apk | `e0fa265e49b05fe453fecd586e5a76604f87839e1cc09bda68bfc6824701f6ec` |
+| v1.0.2 | soko-desktop.apk | `f6cde1f59fdf7e18aa0117bc35c2b6cd60125670d0c93b011db11089a505d999` |
+| v1.0.2 | soko-mobile-lite.apk | `f05e058aa60d51c4924f9656b5ca95e9e6c96c4e7d2e8c82cd0833a6e72ae307` |
+| v1.0.2 | soko-mobile.apk | `cacb71cab74fa1cf369ce281af6831408abac6a155f654e0c4863d4184b006ce` |
+| v1.0.5 | soko-desktop.apk | `a0ea391d8fdf515a71568b675e43e3543a40e093223444226015e5a1266bebe0` |
+| v1.0.5 | soko-mobile-lite.apk | `b808b62b5b72459bc02058c1ed34cbc2103328c8069b260ee8c83ac530c19596` |
+| v1.0.5 | soko-mobile.apk | `91d01bc11845589a8ee8acef9b7b21ed7332a4516dbaf9aaf77f6c0e27aa25a4` |
+
+## Remaining single-run substeps
+
+Execute only one substep per run; do not treat preparing this procedure as completing Step 03.
+
+### 03b — Approve and provision the protected replacement identity
+
+Prerequisites: confirm fresh reinstall versus preserved installation, identify the protected secret-store/custodian and encrypted backup destination, and obtain access for any external CI changes.
+
+1. Record the installed package versions, Android OS versions, and public signing certificates on the owner's devices. Back up required settings/data using supported export methods; never copy private signing keys into an app backup.
+2. Select a restricted location outside the repository and synchronized folders, or a signing service. Generate a new identity without overwriting any existing key. Keep passwords in the protected secret store; record only alias, public fingerprint, custodian, and storage reference in project docs.
+3. Store an encrypted backup separately, limit access, and prove recovery using a temporary verification operation. Do not log or send key bytes/passwords to `agy` or chat.
+4. Replace explicit local/CI signing inputs with the new identity; remove obsolete signing secret versions when safe. Audit the ignored `.env.signing` locally because Step 02 left it untouched. Check that no release path consumes the old identity and define an expected-certificate gate for future builds.
+5. Validate preflight and a disposable signing operation; rerun Step 02 regression tests. Record the new public fingerprint and secret-storage/access evidence. No public release in this substep.
+
+### 03c — Verify the chosen installation migration
+
+1. Build candidate APKs in an isolated output directory with the new explicit identity. Verify each APK and its expected certificate using `scripts/verify_apk_signature.sh`; record app ID, version, digest, and signer.
+2. If fresh reinstall is approved, first verify recoverable data export, then perform the owner-authorized uninstall/reinstall and restore on each relevant device. Test pairing, notifications, file transfer, and permissions. Record any lost data or reset state rather than claiming seamless updates.
+3. If continuity is required, stop the reinstall path. Design signing lineage and OS-specific tests before touching devices. Android supports rotation via v3, but AOSP warns against relying on rotation for Android 12 and earlier; the app's existing minimum SDK is 26. Merely replacing the keystore or creating a lineage does not prove older-device compatibility or revoke attackers' copies. See [AOSP v3 guidance](https://source.android.com/docs/security/features/apksigning/v3) and [apksigner options](https://developer.android.com/tools/apksigner).
+4. Verify no new artifacts are signed by an obsolete certificate. Document rollback/data recovery without reactivating the compromised production key. Keep candidates private until the broader production gates pass.
+
+### 03d — Coordinate and execute historical exposure cleanup
+
+Prerequisites: identity-recovery evidence, explicit approval for the exact remote refs and release-asset changes, a maintenance window, and appropriate repository administrator access. A normal commit/push authorization is not authorization to rewrite historical refs or delete releases.
+
+1. Re-inventory all remote heads/tags, PR refs, forks, mirrors, release assets, workflow artifacts/caches, and local backup branches. Record expected old object IDs and a reviewed ref-update list. The local backup branch must not later repopulate remote history.
+2. Decide whether history rewriting remains necessary after identity recovery. GitHub prioritizes revocation/rotation and warns that rewriting changes commit identities, invalidates signatures, and cannot erase others' clones. Keep a restricted recovery snapshot only if needed; it contains the exposed material and must never be republished. Coordinate fresh clones and any protection changes. See [GitHub sensitive-data removal](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+3. In a fresh isolated clone, use a reviewed `git-filter-repo` version with sensitive-data removal support to remove historical `scripts/keystore/soko.keystore` and `.env.signing.example` content. Scan for copies/renamed paths before choosing the final filter. One concrete path-removal rehearsal is:
+
+   ```bash
+   git filter-repo --sensitive-data-removal --invert-paths \
+     --path scripts/keystore/soko.keystore --path .env.signing.example
+   ```
+
+   This command is a future rehearsal inside a disposable clone, not a command executed in this run. It removes the safe example too; restore the reviewed Step 02 placeholder version in a new commit after filtering. Search historical blobs for encoded/raw duplicates and credential literals without emitting them. Expand the filter if needed.
+4. Compare before/after refs, inspect rewritten trees, run the current signing tests, and record the exact old/new ref manifest. Prepare a scoped push for only approved refs with expected-old-value protection. Do not perform a blind mirror push, delete refs incidentally, or reintroduce old tags.
+5. Before updating any `v*` ref, disable or otherwise prevent the tag-triggered release workflow with owner authorization. The no-release constraint remains in force. Restore workflow/protection settings after verification; do not dispatch a release.
+6. With approval, apply the reviewed ref updates. Inspect old downloadable source archives, vulnerable historical release workflows, APK download links, PR/cached views, and workflow artifacts independently; rewriting Git is not sufficient to remove those copies. Coordinate host support where applicable and document copies outside owner control.
+7. Re-clone and rescan all advertised refs, require collaborators/automation to discard stale clones, and quarantine/remove obsolete local refs/backups under an agreed retention policy. Record residual exposure honestly.
+
+### 03e — Close recovery with evidence
+
+Record the replacement public fingerprint, private-storage/backup owners, successful installed-app migration, obsolete-secret retirement, approved history/ref cleanup results (or an explicit revised decision), artifact/link handling, and residual risks. Verify that ordinary builds cannot unknowingly reuse the old identity. S-01 stays open until these controls have evidence; neither this procedure nor Step 02's source cleanup closes it.
+
+## Validation and execution boundary
+
+This run performed read-only Git/API queries, nine public APK signature checks, official-guidance review, and documentation checks. No private key was generated/read/exported, no application was installed/uninstalled, no secrets or release settings were changed, and no refs were rewritten. The owner clarified sole usage and no Google Play enrollment. Fresh-reinstall acceptance and protected storage/access decisions remain open. Only this documentation update is authorized for a normal commit at the end of the run; no push or release is part of this run.

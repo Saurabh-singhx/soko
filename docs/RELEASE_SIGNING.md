@@ -22,4 +22,6 @@ For verification, set `ANDROID_SIGNING_CERT_SHA256` to the public SHA-256 certif
 
 The previously committed key must be treated as compromised. This change removes it from the current tree only. History cleanup, protected replacement key provisioning, installed-app update continuity, and store-supported migration belong to remediation Step 03. Do not publish a new identity before that work is complete. This release pipeline has no debug-signing mode; disposable test keys belong only in temporary test fixtures.
 
+See [the signing recovery procedure](SIGNING_RECOVERY.md) for published signer evidence and the owner-confirmed direct-distribution recovery path. Step 03 preparation does not authorize a release or a history rewrite.
+
 Regression checks: `python3 tests/signing/test_release_signing.py`. Requires Bash, Python 3, and JDK keytool; real APK signing/verification checks additionally require `apksigner` (set `APKSIGNER` if it is not on PATH). No production keys or APKs are used by the tests.
