@@ -55,7 +55,7 @@ Depends on: 01–02 and distribution evidence.
 
 Done when: recovery actions and migration evidence are recorded. If owner/store access or approval is missing, leave this step blocked; repository cleanup alone cannot close S-01.
 
-This step is split into one-run substeps in [SIGNING_RECOVERY.md](SIGNING_RECOVERY.md): 03a evidence/procedure (complete), 03b protected replacement identity, 03c installation migration, 03d coordinated history cleanup, and 03e evidence review. Next is 03b after protected storage/backup decisions; never execute multiple substeps in one run.
+This step is split into one-run substeps in [SIGNING_RECOVERY.md](SIGNING_RECOVERY.md): 03a evidence/procedure (complete), 03b protected replacement identity, 03c installation migration, 03d coordinated history cleanup, and 03e evidence review. Continue 03b with backup/recovery and CI migration; never execute multiple substeps in one run.
 
 ### 04 — Define the transport and capability threat model (S-02/S-04/S-06/B-03)
 
@@ -247,8 +247,8 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 complete; Step 03a complete; Step 03 remains in progress, awaiting 03b prerequisites; Steps 04–22 pending**.
-Next run: **Step 03b only — protected replacement signing identity**, after confirming protected storage/backup and access. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
+Current state: **Steps 01–02 complete; Step 03a complete; Step 03b local identity provisioned/verified, backup and CI work pending; Steps 04–22 pending**.
+Next run: **finish Step 03b only — encrypted backup/recovery and signing-input migration**. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -294,6 +294,15 @@ Next run: **Step 03b only — protected replacement signing identity**, after co
 - Updated recovery procedure to reflect the approval. Step 03b remains open until protected storage, backup recovery, and signing configuration are established and verified.
 - Validation: documentation consistency and diff whitespace only; no executable changes or test rerun.
 - Stop: waiting for the backup/storage decision; Step 03c not started.
+
+### 2026-12-09 — Step 03b local identity provisioned; not yet complete
+
+- Owner selected `~/.config/soko/signing`. Created a new protected PKCS12/RSA-4096 identity only after confirming the directory did not exist. No previous key was overwritten.
+- Public certificate SHA-256: `86b54efea8477adf9b09bf9b7405d2ca12a5f5a3173912f7c742febf739cfbed`; alias `soko-release-20261209`. Private key and generated credentials remain outside Git, in a 0700 directory with 0600 files. Owner is the custodian.
+- Validation: preflight, real disposable APK signing/expected-signer verification, saved-environment reload, ownership/permissions, and all six signing regression groups passed. Temporary APK fixtures removed; no secrets printed or sent to agy.
+- agy provided a generic provisioning checklist only. Documentation records public metadata and local loading instructions; no private material committed.
+- Remaining: separate encrypted backup destination/recovery test, retirement/review of ignored legacy local credentials, external CI access/secret migration, and verification of the expected-certificate release gate. Step 03b remains open; do not generate another key on resume.
+- No application reinstall, release build/publication, push, or history rewrite. Step 03c not started.
 
 Append one record per implementation run:
 

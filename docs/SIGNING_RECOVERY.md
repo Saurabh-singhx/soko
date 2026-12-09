@@ -1,13 +1,13 @@
 # Android signing recovery — Step 03
 
 Prepared 2026-12-09 against `b396d25b89423438b34978dd81778d85779105ee`.
-Status: **03a evidence and procedure complete; identity replacement and history cleanup not executed**.
+Status: **03a complete; 03b local replacement identity provisioned and verified; encrypted backup and CI migration pending. Installation migration and history cleanup not executed.**
 
 ## Owner facts and chosen direction
 
 The owner confirmed on 2026-12-09 that they are the only person using the Android app and it has never been enrolled in Google Play. GitHub APK publication is independently confirmed below. Therefore Play upload-key reset and Play app-signing-key upgrade are not the current recovery path.
 
-The owner approved a fresh reinstall on 2026-12-09. Use a newly provisioned, protected direct-distribution signing identity; preserve any needed data before uninstalling. In-place update continuity is not required. Protected key storage and the separate encrypted backup destination still need to be established before provisioning. No device uninstall or CI-secret change has been performed.
+The owner approved a fresh reinstall on 2026-12-09. Use a newly provisioned, protected direct-distribution signing identity; preserve any needed data before uninstalling. In-place update continuity is not required. The owner selected `~/.config/soko/signing`; the replacement identity has now been provisioned and locally verified there. A separate encrypted backup and CI migration remain outstanding. No device uninstall or CI-secret change has been performed.
 
 The existing IDs are `com.soko.mobile`, `com.soko.companion`, and `com.soko.desktop` (from the local APK baseline). A fresh reinstall can keep these IDs; changing the certificate does not automatically require a new application ID. Uninstalling may remove app data. Do not describe a newly signed APK as an in-place update without device evidence.
 
@@ -53,7 +53,7 @@ Execute only one substep per run; do not treat preparing this procedure as compl
 
 ### 03b — Approve and provision the protected replacement identity
 
-Prerequisites: fresh reinstall is approved; identify the protected secret-store/custodian and encrypted backup destination, and obtain access for any external CI changes. Proposed local key directory: `~/.config/soko/signing` with restricted permissions, outside Git. A separate owner-controlled encrypted backup and recovery check remain required; the directory has not been created.
+Fresh reinstall and local key location are approved. The owner-controlled directory `~/.config/soko/signing` has been created and the replacement key validated. Do not generate another identity on resume. Complete the separate encrypted backup/recovery check and obtain access for external CI changes before closing 03b.
 
 1. Record the installed package versions, Android OS versions, and public signing certificates on the owner's devices. Back up required settings/data using supported export methods; never copy private signing keys into an app backup.
 2. Select a restricted location outside the repository and synchronized folders, or a signing service. Generate a new identity without overwriting any existing key. Keep passwords in the protected secret store; record only alias, public fingerprint, custodian, and storage reference in project docs.
@@ -93,4 +93,32 @@ Record the replacement public fingerprint, private-storage/backup owners, succes
 
 ## Validation and execution boundary
 
-This run performed read-only Git/API queries, nine public APK signature checks, official-guidance review, and documentation checks. No private key was generated/read/exported, no application was installed/uninstalled, no secrets or release settings were changed, and no refs were rewritten. The owner clarified sole usage and no Google Play enrollment. Fresh reinstall is now approved; protected storage/backup and access decisions remain open. Only this documentation update is authorized for a normal commit at the end of the run; no push or release is part of this run.
+This run performed read-only Git/API queries, nine public APK signature checks, official-guidance review, and documentation checks. No private key was generated/read/exported, no application was installed/uninstalled, no secrets or release settings were changed, and no refs were rewritten. The owner clarified sole usage and no Google Play enrollment. Fresh reinstall is now approved. That initial evidence run made only documentation changes; the subsequent local provisioning run is recorded below. No push or release is part of either run.
+
+
+## 2026-12-09 — Local identity provisioned (03b partial)
+
+Owner approved the local storage path. The directory was absent before provisioning; no previous key or credentials were overwritten. Provisioning used restrictive permissions from creation and generated a random password without exposing it to chat, command-line arguments, or agy. PKCS12 uses the same generated password for store/key compatibility; this is not a default credential.
+
+| Item | Recorded value |
+| --- | --- |
+| Custodian | Repository owner, local OS user |
+| Private storage | `~/.config/soko/signing`, mode 0700 |
+| Keystore | `release.keystore`, PKCS12, RSA 4096, SHA256withRSA, validity 10,000 days |
+| Alias | `soko-release-20261209` |
+| Local environment | `credentials.env`, mode 0600; explicit loading required |
+| Public certificate | `certificate.der` and `certificate.sha256` |
+| Public certificate SHA-256 | `86b54efea8477adf9b09bf9b7405d2ca12a5f5a3173912f7c742febf739cfbed` |
+| Backup status | Separate encrypted backup destination and recovery verification pending |
+| CI status | External CI secrets/access not changed or verified |
+
+All files have mode 0600 and the current user's ownership. The environment file provides the explicit keystore path, alias, passwords, and expected public fingerprint, and clears any inherited base64 keystore input. It remains outside the repository. To load it locally without tracing:
+
+```bash
+set +x
+source "$HOME/.config/soko/signing/credentials.env"
+```
+
+Validation: signing preflight passed; a generated minimal APK was signed with the replacement key and passed the repository verifier against the expected certificate; temporary fixture files were removed. Reloading the saved environment independently passed preflight and certificate fingerprint comparison. All six existing signing regression groups passed with real fixture signing enabled. agy supplied a generic checklist only and received no secret material.
+
+This verifies the working copy of the key, not backup recovery. No release APK, device install/uninstall, CI-secret update, old-key deletion, or historical rewrite occurred. The ignored repository `.env.signing` still needs secure local retirement/review, and the expected-certificate release gate needs verification before CI activation. Keep 03b open. Next action is to select a separate owner-controlled encrypted backup destination, prove restoration, then finish local/CI input retirement and gating; do not re-provision this key.

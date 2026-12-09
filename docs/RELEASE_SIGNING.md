@@ -25,3 +25,10 @@ The previously committed key must be treated as compromised. This change removes
 See [the signing recovery procedure](SIGNING_RECOVERY.md) for published signer evidence and the owner-confirmed direct-distribution recovery path. Step 03 preparation does not authorize a release or a history rewrite.
 
 Regression checks: `python3 tests/signing/test_release_signing.py`. Requires Bash, Python 3, and JDK keytool; real APK signing/verification checks additionally require `apksigner` (set `APKSIGNER` if it is not on PATH). No production keys or APKs are used by the tests.
+
+
+The owner's replacement local identity is provisioned at `~/.config/soko/signing`.
+Load it explicitly with `set +x` followed by `source "$HOME/.config/soko/signing/credentials.env"`.
+Do not source the legacy repository `.env.signing` for new builds. The public fingerprint
+and incomplete backup/CI recovery work are recorded in [SIGNING_RECOVERY.md](SIGNING_RECOVERY.md).
+Local provisioning is not release approval.
