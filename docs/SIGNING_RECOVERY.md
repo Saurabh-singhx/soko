@@ -1,7 +1,7 @@
 # Android signing recovery — Step 03
 
 Prepared 2026-12-09 against `b396d25b89423438b34978dd81778d85779105ee`.
-Status: **03a complete; 03b local replacement identity provisioned and verified; local encrypted backup/recovery verified; Actions secrets updated; legacy local-input retirement complete; runner validation pending. Installation migration and history cleanup not executed.**
+Status: **03a and 03b complete. Replacement identity, local encrypted backup recovery, Actions secrets, legacy local credential retirement, and runner validation verified. Installation migration and history cleanup remain.**
 
 ## Owner facts and chosen direction
 
@@ -53,7 +53,7 @@ Execute only one substep per run; do not treat preparing this procedure as compl
 
 ### 03b — Approve and provision the protected replacement identity
 
-Fresh reinstall and local key location are approved. The owner-controlled directory `~/.config/soko/signing` has been created and the replacement key validated. Do not generate another identity on resume. The owner-approved local encrypted backup/recovery check is complete; off-machine copying remains an owner follow-up. Obtain access for external CI changes and run the manual signing-validation workflow before closing 03b.
+Fresh reinstall and local key location are approved. The owner-controlled directory `~/.config/soko/signing` has been created and the replacement key validated. Do not generate another identity on resume. The owner-approved local encrypted backup/recovery check is complete; off-machine copying remains an owner follow-up. Obtain access for external CI changes and proceed to 03c installation migration.
 
 1. Record the installed package versions, Android OS versions, and public signing certificates on the owner's devices. Back up required settings/data using supported export methods; never copy private signing keys into an app backup.
 2. Select a restricted location outside the repository and synchronized folders, or a signing service. Generate a new identity without overwriting any existing key. Keep passwords in the protected secret store; record only alias, public fingerprint, custodian, and storage reference in project docs.
@@ -110,7 +110,7 @@ Owner approved the local storage path. The directory was absent before provision
 | Public certificate | `certificate.der` and `certificate.sha256` |
 | Public certificate SHA-256 | `86b54efea8477adf9b09bf9b7405d2ca12a5f5a3173912f7c742febf739cfbed` |
 | Backup status | Local encrypted archive and recovery check completed; owner will copy off-machine later |
-| CI status | Four repository Actions secrets updated 2026-12-09; remote workflow pin verified; runner validation pending |
+| CI status | Four repository Actions secrets updated; dedicated no-release runner check succeeded 2026-12-11 |
 
 All files have mode 0600 and the current user's ownership. The environment file provides the explicit keystore path, alias, passwords, and expected public fingerprint, and clears any inherited base64 keystore input. It remains outside the repository. To load it locally without tracing:
 
@@ -121,7 +121,7 @@ source "$HOME/.config/soko/signing/credentials.env"
 
 Validation: signing preflight passed; a generated minimal APK was signed with the replacement key and passed the repository verifier against the expected certificate; temporary fixture files were removed. Reloading the saved environment independently passed preflight and certificate fingerprint comparison. All six existing signing regression groups passed with real fixture signing enabled. agy supplied a generic checklist only and received no secret material.
 
-This verifies the working copy of the key, not backup recovery. No release APK, device install/uninstall, CI-secret update, old-key deletion, or historical rewrite occurred. The ignored repository `.env.signing` was retired in the 2026-12-11 run after its signer fingerprint matched the exposed v1.0.5 key. The expected-certificate gate is implemented; runner validation is pending. Keep 03b open. Next action is to select a separate owner-controlled encrypted backup destination, prove restoration, then finish local/CI input retirement and gating; do not re-provision this key.
+This verifies the working copy of the key, not backup recovery. No release APK, device install/uninstall, CI-secret update, old-key deletion, or historical rewrite occurred. The ignored repository `.env.signing` was retired in the 2026-12-11 run after its signer fingerprint matched the exposed v1.0.5 key. At the time of this entry, runner validation and legacy-input retirement were pending. These were completed in the 2026-12-11 entry below; do not re-provision this key.
 
 
 ## 2026-12-09 — Encrypted local backup created and recovery verified
@@ -141,7 +141,7 @@ Owner handoff: copy the archive and checksum to the chosen external/cloud destin
 
 To verify the archive after copying, run `sha256sum -c soko-signing-20261209T165320Z.tar.gpg.sha256` from its directory. To restore, use `gpg --output recovery.tar --decrypt <archive>` in a private working directory and enter the saved password through GnuPG's prompt; never put it directly in a shell command. Restore only into an empty restricted directory, then update the restored environment's keystore path for that location and verify its certificate before use. Do not overwrite the working signing key during recovery.
 
-Step 03b remains open for legacy local/CI signing-input retirement, CI access/configuration, and expected-certificate release gating. No device migration, historical rewrite, push, or release was performed by this backup task.
+At the time of this backup entry, CI and legacy-input work remained open. They are recorded in later entries below. No device migration or historical rewrite was performed by the backup task.
 
 
 ## 2026-12-09 — Actions workflow pin prepared; secret upload blocked
@@ -170,7 +170,7 @@ GitHub accepted all four updates and returned these repository-secret metadata t
 
 Read the remote `master` workflow through the API and confirmed it exactly matches the tested local file, including the replacement public certificate pin. The existing named repository secrets were replaced; no unrelated secrets or account settings were changed. GitHub cannot return stored secret values, so these checks establish accepted upload and metadata, not execution inside a runner.
 
-Actions signing configuration is now stored. No workflow was manually dispatched, no release APK built, and no tag/release created. Legacy local `.env.signing` retirement/review and a controlled runner validation remain before closing Step 03b; installation migration and historical cleanup remain separate substeps. The owner still needs to copy the encrypted backup and retain its password separately off-machine.
+At the time of this entry, no runner workflow had been dispatched. A later 2026-12-11 entry records the dedicated no-release runner validation. The owner should still copy the encrypted backup and retain its password separately off-machine.
 
 
 ## 2026-12-11 — Legacy local credentials retired; runner check prepared
@@ -182,3 +182,14 @@ Added `.github/workflows/validate-android-signing.yml`, manually dispatched only
 Runner dispatch is blocked by GitHub CLI's current credential: `gh auth status` reports that its stored token is invalid. No runner job has started. Re-authenticate with `gh auth login --hostname github.com --git-protocol ssh --web`, then dispatch only `Validate Android Signing Credentials (No Release)` and inspect that run's logs for the success message and absence of secret values. Do not dispatch the multi-platform release workflow.
 
 No external Actions secrets were changed in this run. No release artifacts were produced or published. Step 03b remains open until the protected secrets pass on a runner; Step 03c device reinstall remains separate.
+
+
+## 2026-12-11 — Step 03b runner validation passed
+
+GitHub CLI was reauthenticated through device login. Dispatched only **Validate Android Signing Credentials (No Release)** on `master`; run [48816130805](https://github.com/Saurabh-singhx/soko/actions/runs/48816130805) completed successfully. The job used the four repository Actions secrets, validated access to the private signing key, and matched its certificate to the pinned public SHA-256. No APK build or artifact upload occurred, and the release workflow was not dispatched.
+
+Inspected the run log without printing it. The expected success message was present; searches for the locally stored passwords and encoded keystore found no matches. This supports that the current runner received the configured secret values and did not log them. It does not retrieve or expose the remote secret values.
+
+The ignored `.env.signing` containing the old compromised signer was deleted after fingerprint identification. The replacement private key and credentials remain under `~/.config/soko/signing` with 0700/0600 permissions. Its encrypted backup was decrypted and recovery-tested locally; copying archive/checksum off this computer and storing the password separately remains an owner follow-up. CI release signing now has an explicit certificate gate.
+
+**Step 03b complete.** No device was uninstalled or reinstalled. No release or history rewrite occurred. Next is Step 03c only: create private candidate APKs with the replacement identity and carry out the approved fresh reinstall after data backup.
