@@ -193,3 +193,8 @@ Inspected the run log without printing it. The expected success message was pres
 The ignored `.env.signing` containing the old compromised signer was deleted after fingerprint identification. The replacement private key and credentials remain under `~/.config/soko/signing` with 0700/0600 permissions. Its encrypted backup was decrypted and recovery-tested locally; copying archive/checksum off this computer and storing the password separately remains an owner follow-up. CI release signing now has an explicit certificate gate.
 
 **Step 03b complete.** No device was uninstalled or reinstalled. No release or history rewrite occurred. Next is Step 03c only: create private candidate APKs with the replacement identity and carry out the approved fresh reinstall after data backup.
+
+
+## Owner deferral and Step 03d rehearsal
+
+On 2026-12-11 the owner deferred Step 03c and asked to move on. [History-cleanup rehearsal](HISTORY_CLEANUP_REHEARSAL.md) records an isolated branch/tag rewrite and scan, plus retained local checkpoint copies. Step 03d remains in progress. Remote rewrite requires the reviewed ref scope and explicit approval; installation migration evidence remains deferred.

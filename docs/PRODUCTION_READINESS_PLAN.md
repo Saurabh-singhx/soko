@@ -248,7 +248,7 @@ Done when: all release criteria have evidence and independent-review findings ar
 ## Progress and handoff
 
 Current state: **Steps 01–02 complete; Step 03a complete; Step 03b complete; Step 03c installation migration pending; Steps 04–22 pending**.
-Next run: **Step 03c only — verify the chosen installation migration**. Step 03b passed the manual no-release GitHub Actions signing validation (run 48816130805). Back up app data, build private candidate APKs with the replacement signer, and perform the approved fresh reinstall; do not publish them. Local encrypted backup recovery is verified; the owner will copy it off-machine later. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
+Next run: **continue Step 03d history-cleanup preparation**. Owner deferred Step 03c; do not mark installation migration complete. Review [the isolated rehearsal](HISTORY_CLEANUP_REHEARSAL.md) and obtain explicit approval before remote history changes.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -358,3 +358,8 @@ Next eligible step (do not execute in this run):
 ```
 
 Resume instruction: “Read docs/PRODUCTION_READINESS_PLAN.md and its latest progress entry. Execute only the next eligible numbered step, use agy for approved simple subtasks, record validation and status, then stop.”
+
+
+### 2026-12-11 — Step 03c deferred; Step 03d rehearsal
+
+Owner requested leaving the reinstall step and moving on. Prepared an isolated history rewrite with git-filter-repo 2.47.0; 873 blobs reachable from rewritten branches/tags passed targeted signing-material scanning. All-ref scanning revealed retained local Codex checkpoint copies; these and the local backup branch require explicit handling. Remote heads/tags were inventoried without modification. See HISTORY_CLEANUP_REHEARSAL.md for before/after refs and execution prerequisites. No remote rewrite, release setting change, release deletion, or device action was performed. Step 03d remains in progress; 03c is deferred, not complete.
