@@ -1,0 +1,36 @@
+name: Validate Android Signing Credentials (No Release)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-signing-identity:
+    name: Verify protected Android signing identity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Validate key and pinned certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_CERT_SHA256: '86b54efea8477adf9b09bf9b7405d2ca12a5f5a3173912f7c742febf739cfbed'
+        run: |
+          set +x
+          SIGNING_DIR=""
+          trap 'if [ -n "$SIGNING_DIR" ]; then rm -rf -- "$SIGNING_DIR"; fi' EXIT
+          source scripts/signing/release_signing.sh
+          prepare_release_signing
+          echo "Validated Android signing credentials against the pinned public certificate."

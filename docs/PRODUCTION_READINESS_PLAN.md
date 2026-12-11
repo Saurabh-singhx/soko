@@ -247,8 +247,8 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 complete; Step 03a complete; Step 03b local identity/backup verified and Actions secrets configured; legacy local-input retirement and runner validation pending; Steps 04–22 pending**.
-Next run: **finish Step 03b only — legacy local signing-input retirement and controlled runner validation**. Repository Actions secrets are uploaded; expected-certificate gating is implemented and locally tested. Local encrypted backup recovery is verified; the owner will copy it off-machine later. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
+Current state: **Steps 01–02 complete; Step 03a complete; Step 03b local identity/backup verified, Actions secrets configured, legacy local input retired; runner validation pending; Steps 04–22 pending**.
+Next run: **finish Step 03b only — run the manual no-release signing validation on GitHub Actions**. Repository Actions secrets are uploaded, local legacy input is retired, and expected-certificate gating is implemented. Re-authenticate GitHub CLI first; the current stored token is invalid. Local encrypted backup recovery is verified; the owner will copy it off-machine later. The replacement key already exists at `~/.config/soko/signing`; do not regenerate it. Fresh reinstall is approved. No historical rewrite, device uninstall, or release is authorized by completing the preparation substep.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -326,6 +326,14 @@ Next run: **finish Step 03b only — legacy local signing-input retirement and c
 - Read remote master workflow and confirmed byte equality with the tested local workflow and the replacement public certificate pin. No unrelated secret/account changes.
 - Configuration stored successfully; runner use is untested because no release workflow was dispatched. No tag/release created. Local legacy credential retirement and controlled runner validation remain open; Step 03b not yet closed.
 - Documentation updated to replace the prior authentication blocker with upload evidence. No application tests rerun: executable code is unchanged from the seven-group passing run.
+
+### 2026-12-11 — Local legacy credential retired; no-release runner workflow added
+
+- Revalidated ignored `.env.signing` in memory: its decoded key certificate matched the exposed v1.0.5 signer. Deleted the old local credential file and temporary decoded key; no credential contents printed. Replacement key/backup untouched.
+- Added manually dispatched validation workflow with read-only permissions. It runs shared private-key/fingerprint preflight and produces no APK or artifact. It cannot publish a release.
+- Seven signing test groups passed; workflow YAML and no-build/no-publish structural checks passed.
+- Runner validation did not run: `gh auth status` reports stored GitHub token invalid. No secrets changed and no workflow was dispatched. Re-authentication is needed before manually dispatching only the dedicated validation workflow.
+- Step 03b remains open pending runner evidence. Step 03c not started. No release or tag.
 
 Append one record per implementation run:
 

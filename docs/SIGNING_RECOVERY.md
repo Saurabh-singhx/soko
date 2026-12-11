@@ -1,7 +1,7 @@
 # Android signing recovery — Step 03
 
 Prepared 2026-12-09 against `b396d25b89423438b34978dd81778d85779105ee`.
-Status: **03a complete; 03b local replacement identity provisioned and verified; local encrypted backup/recovery verified; Actions secrets updated; legacy local-input retirement and runner validation pending. Installation migration and history cleanup not executed.**
+Status: **03a complete; 03b local replacement identity provisioned and verified; local encrypted backup/recovery verified; Actions secrets updated; legacy local-input retirement complete; runner validation pending. Installation migration and history cleanup not executed.**
 
 ## Owner facts and chosen direction
 
@@ -53,7 +53,7 @@ Execute only one substep per run; do not treat preparing this procedure as compl
 
 ### 03b — Approve and provision the protected replacement identity
 
-Fresh reinstall and local key location are approved. The owner-controlled directory `~/.config/soko/signing` has been created and the replacement key validated. Do not generate another identity on resume. The owner-approved local encrypted backup/recovery check is complete; off-machine copying remains an owner follow-up. Obtain access for external CI changes and finish obsolete-input retirement/gating before closing 03b.
+Fresh reinstall and local key location are approved. The owner-controlled directory `~/.config/soko/signing` has been created and the replacement key validated. Do not generate another identity on resume. The owner-approved local encrypted backup/recovery check is complete; off-machine copying remains an owner follow-up. Obtain access for external CI changes and run the manual signing-validation workflow before closing 03b.
 
 1. Record the installed package versions, Android OS versions, and public signing certificates on the owner's devices. Back up required settings/data using supported export methods; never copy private signing keys into an app backup.
 2. Select a restricted location outside the repository and synchronized folders, or a signing service. Generate a new identity without overwriting any existing key. Keep passwords in the protected secret store; record only alias, public fingerprint, custodian, and storage reference in project docs.
@@ -121,7 +121,7 @@ source "$HOME/.config/soko/signing/credentials.env"
 
 Validation: signing preflight passed; a generated minimal APK was signed with the replacement key and passed the repository verifier against the expected certificate; temporary fixture files were removed. Reloading the saved environment independently passed preflight and certificate fingerprint comparison. All six existing signing regression groups passed with real fixture signing enabled. agy supplied a generic checklist only and received no secret material.
 
-This verifies the working copy of the key, not backup recovery. No release APK, device install/uninstall, CI-secret update, old-key deletion, or historical rewrite occurred. The ignored repository `.env.signing` still needs secure local retirement/review, and the expected-certificate release gate needs verification before CI activation. Keep 03b open. Next action is to select a separate owner-controlled encrypted backup destination, prove restoration, then finish local/CI input retirement and gating; do not re-provision this key.
+This verifies the working copy of the key, not backup recovery. No release APK, device install/uninstall, CI-secret update, old-key deletion, or historical rewrite occurred. The ignored repository `.env.signing` was retired in the 2026-12-11 run after its signer fingerprint matched the exposed v1.0.5 key. The expected-certificate gate is implemented; runner validation is pending. Keep 03b open. Next action is to select a separate owner-controlled encrypted backup destination, prove restoration, then finish local/CI input retirement and gating; do not re-provision this key.
 
 
 ## 2026-12-09 — Encrypted local backup created and recovery verified
@@ -171,3 +171,14 @@ GitHub accepted all four updates and returned these repository-secret metadata t
 Read the remote `master` workflow through the API and confirmed it exactly matches the tested local file, including the replacement public certificate pin. The existing named repository secrets were replaced; no unrelated secrets or account settings were changed. GitHub cannot return stored secret values, so these checks establish accepted upload and metadata, not execution inside a runner.
 
 Actions signing configuration is now stored. No workflow was manually dispatched, no release APK built, and no tag/release created. Legacy local `.env.signing` retirement/review and a controlled runner validation remain before closing Step 03b; installation migration and historical cleanup remain separate substeps. The owner still needs to copy the encrypted backup and retain its password separately off-machine.
+
+
+## 2026-12-11 — Legacy local credentials retired; runner check prepared
+
+The ignored root `.env.signing` was mode 0664 and contained a base64 keystore. Without printing or logging its contents, decoded it only to a mode-0600 temporary file, exported the configured alias certificate, and matched its fingerprint to the publicly observed compromised v1.0.5 signer. Deleted the legacy `.env.signing` and temporary decoded file. The replacement key, credentials, and verified encrypted backup remain intact. Filesystem-level forensic recovery is outside this deletion; the legacy key is considered compromised regardless.
+
+Added `.github/workflows/validate-android-signing.yml`, manually dispatched only, with `contents: read`, Java setup, the four Actions secrets, and the pinned public certificate. It invokes the shared preflight, which decodes to a private temporary directory, proves private-key access, checks the leaf certificate fingerprint, and removes temporary files. It has no APK build, artifact, tag, or publish step. Seven local signing regression groups still pass; all workflow YAML parses and structural checks confirm the no-build/no-publish boundaries.
+
+Runner dispatch is blocked by GitHub CLI's current credential: `gh auth status` reports that its stored token is invalid. No runner job has started. Re-authenticate with `gh auth login --hostname github.com --git-protocol ssh --web`, then dispatch only `Validate Android Signing Credentials (No Release)` and inspect that run's logs for the success message and absence of secret values. Do not dispatch the multi-platform release workflow.
+
+No external Actions secrets were changed in this run. No release artifacts were produced or published. Step 03b remains open until the protected secrets pass on a runner; Step 03c device reinstall remains separate.
