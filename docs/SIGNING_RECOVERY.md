@@ -198,3 +198,10 @@ The ignored `.env.signing` containing the old compromised signer was deleted aft
 ## Owner deferral and Step 03d rehearsal
 
 On 2026-12-11 the owner deferred Step 03c and asked to move on. [History-cleanup rehearsal](HISTORY_CLEANUP_REHEARSAL.md) records an isolated branch/tag rewrite and scan, plus retained local checkpoint copies. Step 03d remains in progress. Remote rewrite requires the reviewed ref scope and explicit approval; installation migration evidence remains deferred.
+
+
+## 2026-12-11 — Necessary history cleanup authorized and applied
+
+See [execution manifest](HISTORY_CLEANUP_RESULT.md). Writable remote branches/tags and local refs were rewritten and verified, while preserving the current master source tree. Release automation was temporarily disabled and restored without a release run. The earlier rehearsal table was incorrect and has been replaced by a pointer to the verified actual IDs.
+
+Closed PR #1 retains old GitHub-managed history; support request prepared, not sent. Existing packaged workflow artifacts/releases remain subject to separate exposure review. Step 03d is not fully closed until host-side follow-up is resolved; Step 03c installation migration remains deferred at the owner's request.

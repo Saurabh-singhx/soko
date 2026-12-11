@@ -248,7 +248,7 @@ Done when: all release criteria have evidence and independent-review findings ar
 ## Progress and handoff
 
 Current state: **Steps 01–02 complete; Step 03a complete; Step 03b complete; Step 03c installation migration pending; Steps 04–22 pending**.
-Next run: **continue Step 03d history-cleanup preparation**. Owner deferred Step 03c; do not mark installation migration complete. Review [the isolated rehearsal](HISTORY_CLEANUP_REHEARSAL.md) and obtain explicit approval before remote history changes.
+Next run: **finish Step 03d host-side cleanup follow-up**. Writable remote/local history is cleaned and verified. Closed PR #1 retains a GitHub-managed old ref; see [execution evidence and prepared support request](HISTORY_CLEANUP_RESULT.md). Step 03c remains deferred.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -363,3 +363,10 @@ Resume instruction: “Read docs/PRODUCTION_READINESS_PLAN.md and its latest pro
 ### 2026-12-11 — Step 03c deferred; Step 03d rehearsal
 
 Owner requested leaving the reinstall step and moving on. Prepared an isolated history rewrite with git-filter-repo 2.47.0; 873 blobs reachable from rewritten branches/tags passed targeted signing-material scanning. All-ref scanning revealed retained local Codex checkpoint copies; these and the local backup branch require explicit handling. Remote heads/tags were inventoried without modification. See HISTORY_CLEANUP_REHEARSAL.md for before/after refs and execution prerequisites. No remote rewrite, release setting change, release deletion, or device action was performed. Step 03d remains in progress; 03c is deferred, not complete.
+
+
+### 2026-12-11 — Authorized history rewrite applied
+
+Owner authorized necessary cleanup. Atomic expected-old-ID updates rewrote main/master and all five version tags while release automation was disabled; workflow restored with no release triggered. Fresh remote and local scans each passed across 877 blobs. Current application source tree was preserved exactly; safe signing example restored. Local backup branch sanitized, secret-retaining checkpoint refs removed, reflogs expired, old key object pruned. Corrected the earlier invalid rehearsal table; actual ref manifest is in HISTORY_CLEANUP_RESULT.md.
+
+Closed PR #1 still retains a GitHub-managed old ref. No listed forks/caches; existing release assets and 30 binary workflow artifacts retained, without a complete content scan. Support-request draft prepared but not sent. Step 03d remains open for host-side follow-up; do not claim all historical copies erased. Step 03c remains deferred. No new release or device action.
