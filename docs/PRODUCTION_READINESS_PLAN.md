@@ -267,6 +267,7 @@ Step 05d2b remains the transport dependency for Steps 06–12. Step 16 was selec
 - Current action tag targets were resolved through the GitHub API and pinned to full commit SHAs in CI, release and Android signing validation. CI explicitly requests read-only repository contents. Release jobs default to read-only contents; only the publish job requests write access.
 - The manually supplied release version now enters through an environment variable and is validated before being written to job outputs. Dependabot is configured for weekly npm and GitHub Actions updates.
 - Release publication was not exercised. Step 17 still needs applicable scans, failure fixtures, and external repository protection checks; Steps 19–20 remain prerequisites to a production release.
+- A production dependency audit gate was added to CI after `npm audit --omit=dev --audit-level=high` reported zero findings on 2026-12-12. The full dependency audit reports 19 findings (1 critical, 4 high), including Electron and build tools; these require reviewed upgrades and a build validation before a full audit gate can pass. Secret scanning and Android permission review remain pending.
 
 ### 2026-12-12 — Step 05d2a complete
 

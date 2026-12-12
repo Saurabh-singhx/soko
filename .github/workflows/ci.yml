@@ -29,6 +29,9 @@ jobs:
       - name: Install Node Dependencies
         run: npm ci
 
+      - name: Audit Production Dependencies
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Run Full Integration Tests
         env:
           PORT: 8799
