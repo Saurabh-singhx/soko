@@ -260,7 +260,7 @@ Step 05d2b remains the transport dependency for Steps 06–12. Step 16 was selec
 
 - Node 24 is the common CI, release and local runtime (`.node-version`). The root npm workspace `package-lock.json` is authoritative for the Electron app and generated Android web bundle. The redundant desktop lock was removed. Generated Java Android builds are handled by `scripts/build_apks.sh`; Tauri and Flutter are not current shipped targets, so their lockfile policy awaits a platform scope decision.
 - CI and all release jobs now use `npm ci`; release jobs install before applying the build version. `scripts/update_version.js` updates the root lock metadata with package versions. The root and desktop lock entries were reconciled from 1.0.4 to current 1.0.5. No dependency versions were upgraded.
-- Local `npm ci --dry-run --ignore-scripts --offline --no-audit --no-fund` and `npm run build:desktop` passed; the build only changed the intended lock metadata in the working tree. [CI run 49000773186](https://github.com/Saurabh-singhx/soko/actions/runs/49000773186) passed on commit `a9cd2ea`, including clean `npm ci`, tests and the frontend build. A separate temporary-directory clean install could not finish offline because `yocto-queue` was not in the local npm cache. Stale-lock failure remains unverified: the offline fixture failed due to an uncached package before lock validation.
+- Local `npm ci --dry-run --ignore-scripts --offline --no-audit --no-fund` and `npm run build:desktop` passed; the build only changed the intended lock metadata in the working tree. [CI run 49000773186](https://github.com/Saurabh-singhx/soko/actions/runs/49000773186) passed on commit `a9cd2ea`, including clean `npm ci`, tests and the frontend build. A separate temporary-directory clean install could not finish offline because `yocto-queue` was not in the local npm cache. With registry access, a disposable stale-lock fixture failed as expected with npm `EUSAGE` and `Missing: left-pad@1.3.0 from lock file`.
 
 ### 2026-12-12 — Step 17a workflow pinning and privilege reduction in progress
 
@@ -274,6 +274,7 @@ Step 05d2b remains the transport dependency for Steps 06–12. Step 16 was selec
 - Packaged Electron now registers for system startup only when a saved boolean preference exists. A first launch leaves startup unregistered; existing true/false choices are reapplied. An existing OS startup entry with no saved preference is left as found pending an explicit user choice.
 - `node tests/test_autostart.js` and `npm run build:desktop` passed. Bridge ownership and occupied-port behavior remain pending, so Step 15 is not complete.
 - Desktop bridge health now uses HTTPS and verifies the peer certificate against the local enrolled bridge identity before accepting an existing listener. An isolated test with disposable certificates and ephemeral loopback ports passed for the valid bridge, wrong certificate, plaintext spoof and unhealthy status. Process ownership, startup race handling and frontend HTTP traffic remain pending; the health check alone does not close Step 15 or Step 06.
+- [CI run 49001553256](https://github.com/Saurabh-singhx/soko/actions/runs/49001553256) passed on commit `6050ec3`, including the bridge-health security test and production dependency audit gate.
 
 ### 2026-12-12 — Step 05d2a complete
 
