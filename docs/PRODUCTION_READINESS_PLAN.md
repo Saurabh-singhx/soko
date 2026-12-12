@@ -262,6 +262,7 @@ The owner chose a temporary **desktop-only, loopback-only release scope** on 202
 - The bridge binds only `127.0.0.1`, stops advertising LAN IPs and does not start mDNS. This also suspends browser companion LAN access, which lacks a completed browser trust path. The APK generator remains for local development, and older releases may still contain APKs; those historical assets were not altered.
 - This is a release-scope reduction, not completion of Android certificate pinning. A return to Android LAN requires Steps 05d2b–05d3 and installed-client tests, followed by the applicable transport, authorization, transfer, and release gates. No release was created.
 - Validation: desktop TypeScript/Vite build passed; display/updater tests passed 26/26; the isolated bridge security suite passed 85/85 including a non-loopback connection rejection; bridge-health TLS spoof tests passed. Workflow YAML and release-scope checks passed. A packaged Linux/Windows artifact and staged release were not built in this run.
+- [CI run 49002440256](https://github.com/Saurabh-singhx/soko/actions/runs/49002440256) passed on commit `f8d46f9`, including the full integration suite, security suite, audit gate and desktop frontend build.
 
 ### 2026-12-12 — Step 16 dependency install gate complete
 
