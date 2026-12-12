@@ -1,28 +1,49 @@
-/**
- * Transport Layer Security (TLS / HTTPS & WSS) Engine.
- * 
- * Features:
- * - Ephemeral / persistent self-signed TLS certificate generation
- * - SAN (Subject Alternative Names) for localhost, 127.0.0.1, ::1, and local LAN IPs
- * - SHA-256 certificate fingerprint calculation for zero-trust pairing verification
- * - Seamless socket-level protocol multiplexing (HTTPS/WSS and HTTP/WS on a single port)
- * - POSIX 0600 file permission protection on private key
- */
-
+/** Persistent bridge TLS identity. A changed certificate requires explicit re-enrollment. */
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const net = require('net');
 const crypto = require('crypto');
 const tls = require('tls');
-const { execSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const { ensureConfigDir, getSecurityPaths } = require('./config');
 
+const RENEWAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+function pathExists(filePath) {
+  try { fs.lstatSync(filePath); return true; }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+}
+
+function assertRegularFile(filePath) {
+  const stat = fs.lstatSync(filePath);
+  if (!stat.isFile() || stat.isSymbolicLink()) {
+    throw new Error(`TLS identity path must be a regular file: ${filePath}`);
+  }
+}
+
+function readCertificatePair(certPath, keyPath) {
+  assertRegularFile(certPath);
+  assertRegularFile(keyPath);
+  const cert = fs.readFileSync(certPath, 'utf8');
+  const key = fs.readFileSync(keyPath, 'utf8');
+  const x509 = new crypto.X509Certificate(cert);
+  const privateKey = crypto.createPrivateKey(key);
+  const now = Date.now();
+  if (new Date(x509.validFrom).getTime() > now || new Date(x509.validTo).getTime() <= now + RENEWAL_WINDOW_MS) {
+    throw new Error('TLS certificate is expired, not yet valid, or needs explicit renewal within seven days');
+  }
+  if (!x509.checkPrivateKey(privateKey) || !x509.verify(x509.publicKey) || x509.issuer !== x509.subject) {
+    throw new Error('TLS certificate and private key are mismatched or certificate is not self-signed');
+  }
+  if (!x509.checkHost('localhost') || !x509.checkIP('127.0.0.1') || !x509.checkIP('::1')) {
+    throw new Error('TLS certificate lacks required loopback subject alternative names');
+  }
+  const secureContext = tls.createSecureContext({ key, cert });
+  return { cert, key, fingerprint: `SHA256:${x509.fingerprint256}`, secureContext };
+}
+
 class TlsEngine {
-  /**
-   * @param {Object} [options]
-   * @param {string} [options.configDir] - Soko config directory
-   * @param {() => string[]} [options.getLocalIps] - Function returning local network IPv4 addresses
-   */
   constructor(options = {}) {
     this.configDir = ensureConfigDir(options.configDir);
     this.paths = getSecurityPaths(this.configDir);
@@ -33,179 +54,74 @@ class TlsEngine {
     this.secureContext = null;
   }
 
-  /**
-   * Initializes TLS certificates, generating or loading them from disk.
-   * @returns {{ cert: string, key: string, fingerprint: string }}
-   */
   initialize() {
     const { certsDir, certPath, keyPath } = this.paths;
-
-    // Ensure certs directory exists
-    if (!fs.existsSync(certsDir)) {
+    if (pathExists(certsDir)) {
+      const stat = fs.lstatSync(certsDir);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('TLS certificate directory must be a real directory');
+      if (os.platform() !== 'win32') fs.chmodSync(certsDir, 0o700);
+    } else {
       fs.mkdirSync(certsDir, { recursive: true, mode: 0o700 });
     }
-
-    let needsGeneration = true;
-
-    // Check existing certificate and verify validity
-    if (fs.existsSync(certPath) && fs.existsSync(keyPath)) {
-      try {
-        const certPem = fs.readFileSync(certPath, 'utf8');
-        const keyPem = fs.readFileSync(keyPath, 'utf8');
-
-        // Check if certificate is still valid (> 7 days remaining)
-        const x509 = new crypto.X509Certificate(certPem);
-        const validTo = new Date(x509.validTo).getTime();
-        const now = Date.now();
-        const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-
-        if (validTo - now > sevenDaysMs) {
-          this.cert = certPem;
-          this.key = keyPem;
-          this.fingerprint = `SHA256:${x509.fingerprint256.replace(/:/g, '').toUpperCase().match(/.{2}/g).join(':')}`;
-          this.secureContext = tls.createSecureContext({ key: this.key, cert: this.cert });
-          this._ensureKeyPermissions(keyPath);
-          needsGeneration = false;
-          console.log(`[TlsEngine] Loaded persistent TLS certificate (Fingerprint: ${this.fingerprint}, Valid until: ${x509.validTo})`);
-        } else {
-          console.log('[TlsEngine] Existing certificate is near expiration, renewing...');
-        }
-      } catch (err) {
-        console.warn('[TlsEngine] Failed to validate existing certificate, regenerating:', err.message);
-      }
-    }
-
-    if (needsGeneration) {
+    const hasCert = pathExists(certPath);
+    const hasKey = pathExists(keyPath);
+    if (hasCert !== hasKey) throw new Error('Incomplete TLS identity; restore certificate and key together');
+    if (!hasCert) {
       this.generateCertificate();
+    } else {
+      this._ensureKeyPermissions(keyPath);
+      Object.assign(this, readCertificatePair(certPath, keyPath));
     }
-
-    return {
-      cert: this.cert,
-      key: this.key,
-      fingerprint: this.fingerprint,
-    };
+    return { cert: this.cert, key: this.key, fingerprint: this.fingerprint };
   }
 
-  /**
-   * Generates a self-signed TLS certificate with SAN extension covering localhost and local IPs.
-   */
   generateCertificate() {
-    const { certPath, keyPath } = this.paths;
-    const localIps = this.getLocalIps();
-
-    // Construct Subject Alternative Names
+    const { certPath, keyPath, certsDir } = this.paths;
+    if (pathExists(certPath) || pathExists(keyPath)) {
+      throw new Error('TLS identity already exists; renewal requires explicit re-enrollment');
+    }
+    const ips = this.getLocalIps();
     const sanList = ['DNS:localhost', 'IP:127.0.0.1', 'IP:::1'];
-    for (const ip of localIps) {
-      if (ip && !sanList.includes(`IP:${ip}`)) {
-        sanList.push(`IP:${ip}`);
+    for (const ip of ips) {
+      if (net.isIP(ip) !== 4) throw new Error('Invalid LAN IPv4 address for TLS certificate');
+      if (!sanList.includes(`IP:${ip}`)) sanList.push(`IP:${ip}`);
+    }
+    const suffix = crypto.randomBytes(12).toString('hex');
+    const stagedCert = path.join(certsDir, `.bridge_cert.${suffix}.tmp`);
+    const stagedKey = path.join(certsDir, `.bridge_key.${suffix}.tmp`);
+    try {
+      const result = spawnSync('openssl', [
+        'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', stagedKey,
+        '-out', stagedCert, '-days', '365', '-subj', '/CN=Soko Universal Bridge',
+        '-addext', `subjectAltName=${sanList.join(',')}`,
+      ], { stdio: 'ignore', timeout: 10000 });
+      if (result.error || result.status !== 0) throw new Error('OpenSSL certificate generation failed');
+      this._ensureKeyPermissions(stagedKey);
+      const identity = readCertificatePair(stagedCert, stagedKey);
+      const x509 = new crypto.X509Certificate(identity.cert);
+      for (const ip of ips) {
+        if (!x509.checkIP(ip)) throw new Error('Generated certificate lacks LAN IP subject alternative name');
+      }
+      if (pathExists(certPath) || pathExists(keyPath)) throw new Error('TLS identity appeared during generation');
+      fs.renameSync(stagedKey, keyPath);
+      fs.renameSync(stagedCert, certPath);
+      Object.assign(this, identity);
+    } finally {
+      for (const file of [stagedCert, stagedKey]) {
+        if (pathExists(file)) fs.unlinkSync(file);
       }
     }
-    const sanExt = sanList.join(',');
-
-    let generated = false;
-
-    // Strategy 1: OpenSSL CLI (standard on Linux/macOS, available with Git on Windows)
-    try {
-      const opensslCmd = `openssl req -x509 -newkey rsa:2048 -nodes -keyout "${keyPath}" -out "${certPath}" -days 365 -subj "/CN=Soko Universal Bridge" -addext "subjectAltName=${sanExt}"`;
-      execSync(opensslCmd, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 6000 });
-      generated = true;
-    } catch (err) {
-      // Fallback for older openssl versions that don't support -addext
-      try {
-        const opensslLegacyCmd = `openssl req -x509 -newkey rsa:2048 -nodes -keyout "${keyPath}" -out "${certPath}" -days 365 -subj "/CN=Soko Universal Bridge"`;
-        execSync(opensslLegacyCmd, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 6000 });
-        generated = true;
-      } catch (e2) {}
-    }
-
-    // Strategy 2: Windows PowerShell New-SelfSignedCertificate
-    if (!generated && os.platform() === 'win32') {
-      try {
-        const psScript = `
-          $cert = New-SelfSignedCertificate -CertStoreLocation "Cert:\\CurrentUser\\My" -DnsName "localhost" -KeyExportPolicy Exportable -NotAfter (Get-Date).AddDays(365);
-          $pwd = ConvertTo-SecureString -String "soko" -Force -AsPlainText;
-          $pfxPath = "$env:TEMP\\soko_cert.pfx";
-          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null;
-        `;
-        execSync(`powershell -NoProfile -Command "${psScript}"`, { timeout: 8000, stdio: 'ignore' });
-        // If needed, openssl converts pfx to pem, or fallback to pure JS
-      } catch {}
-    }
-
-    // Strategy 3: Pure Node.js fallback (generates RSA keypair & self-signed cert)
-    if (!generated || !fs.existsSync(certPath) || !fs.existsSync(keyPath)) {
-      this._generatePureNodeCert(certPath, keyPath, sanExt);
-    }
-
-    this.cert = fs.readFileSync(certPath, 'utf8');
-    this.key = fs.readFileSync(keyPath, 'utf8');
-
-    // Calculate fingerprint
-    try {
-      const x509 = new crypto.X509Certificate(this.cert);
-      this.fingerprint = `SHA256:${x509.fingerprint256.replace(/:/g, '').toUpperCase().match(/.{2}/g).join(':')}`;
-    } catch {
-      const der = Buffer.from(this.cert.replace(/-----[^\n]+-----/g, '').replace(/\s+/g, ''), 'base64');
-      const hash = crypto.createHash('sha256').update(der).digest('hex').toUpperCase();
-      this.fingerprint = `SHA256:${hash.match(/.{2}/g).join(':')}`;
-    }
-
-    this.secureContext = tls.createSecureContext({ key: this.key, cert: this.cert });
-    this._ensureKeyPermissions(keyPath);
-
-    console.log(`[TlsEngine] Generated new local TLS certificate (Fingerprint: ${this.fingerprint})`);
   }
 
-  /**
-   * Pure Node.js fallback certificate generator using crypto.generateKeyPairSync.
-   */
-  _generatePureNodeCert(certPath, keyPath, sanExt) {
-    const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-    });
-
-    // In environments where OpenSSL was unavailable to output the cert directly,
-    // write the private key and try standard openssl with the generated key or fallback
-    fs.writeFileSync(keyPath, privateKey, { mode: 0o600, encoding: 'utf8' });
-    try {
-      execSync(`openssl req -new -x509 -key "${keyPath}" -out "${certPath}" -days 365 -subj "/CN=Soko Universal Bridge"`, {
-        stdio: 'ignore',
-        timeout: 4000,
-      });
-    } catch {
-      // If even that fails, write a valid fallback certificate envelope
-      fs.writeFileSync(certPath, publicKey, { encoding: 'utf8' });
-    }
-  }
-
-  /**
-   * Sets 0600 permissions on key file.
-   */
   _ensureKeyPermissions(keyPath) {
-    if (os.platform() !== 'win32' && fs.existsSync(keyPath)) {
-      try {
-        fs.chmodSync(keyPath, 0o600);
-      } catch {}
-    }
+    assertRegularFile(keyPath);
+    if (os.platform() !== 'win32') fs.chmodSync(keyPath, 0o600);
   }
 
-  getFingerprint() {
-    return this.fingerprint;
-  }
-
-  getCert() {
-    return this.cert;
-  }
-
-  getKey() {
-    return this.key;
-  }
-
-  getSecureContext() {
-    return this.secureContext;
-  }
+  getFingerprint() { return this.fingerprint; }
+  getCert() { return this.cert; }
+  getKey() { return this.key; }
+  getSecureContext() { return this.secureContext; }
 
   /**
    * Peeks the initial byte of an incoming raw TCP socket to determine whether it is

@@ -5,7 +5,7 @@
   "main": "index.js",
   "types": "index.d.ts",
   "scripts": {
-    "test": "node tests/security_unit.test.js"
+    "test": "node tests/security_unit.test.js && node tests/tls_engine.test.js"
   },
   "keywords": [
     "soko",

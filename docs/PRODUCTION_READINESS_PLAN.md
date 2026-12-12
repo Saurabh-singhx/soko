@@ -75,6 +75,8 @@ Scope: `packages/security/src/tlsEngine.js`, fingerprint helpers, pairing flows,
 
 Done when: all supported client types reject an untrusted bridge and can enroll the legitimate bridge. Transport rollout must wait for compatible clients.
 
+This step is split into one-run substeps: **05a** harden and verify bridge certificate generation, loading, permissions, SANs, persistence and expiry behavior; **05b** enroll and verify the bridge identity in Electron; **05c** enroll and verify it in Flutter native networking; **05d** resolve browser companion trust/enrollment and run cross-client spoof, renewal and re-enrollment tests. Complete only one substep per run. No Step 06 transport enforcement until all supported clients pass 05d.
+
 ### 06 — Enforce secure LAN transport and credential migration (S-02)
 
 Depends on: 04–05.
@@ -247,8 +249,16 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05–22 pending**.
-Next run: **Step 05 only — verified certificate enrollment and lifecycle**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 complete.
+Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Step 05a complete; Steps 05b–05d and 06–22 pending**.
+Next run: **Step 05b only — Electron bridge identity enrollment and verification**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 or 05 complete.
+
+### 2026-12-12 — Step 05a complete
+
+- Revalidated certificate engine: the old fallback could write a public key in place of a certificate, existing near-expiry or invalid pairs were silently replaced, external certificate generation used shell command strings, and permission errors were ignored. Electron still accepts any localhost certificate; Flutter/browser trust remains unverified. These client issues are reserved for 05b–05d.
+- Changes: `TlsEngine` now generates a valid self-signed certificate using argument-safe OpenSSL invocation, validates certificate/key match, self-signature, validity, loopback SANs and generated LAN SANs, protects the private key and certificate directory on POSIX, and rejects partial, symlinked, mismatched or near-expiry identities without silently changing their fingerprint. No live certificate or key was inspected or rotated.
+- Validation: `npm test --prefix packages/security` passed (22 existing security tests and six new isolated TLS lifecycle tests). The new tests cover SANs, persistence, permissions, incomplete/mismatched files, near expiry, malformed LAN input and symlinks. `git diff --check` passed. No live bridge or installed-client test was run.
+- Limitation: fresh certificate creation now requires a working OpenSSL executable, including on Windows; Windows generation and key ACL behavior remain unverified. A certificate within seven days of expiry stops bridge startup until an explicit identity recovery/re-enrollment procedure is provided in later Step 05 work. No client pinning has been implemented yet, so Step 05 and LAN readiness remain open.
+- Stop: 05b and later steps were not started.
 
 ### 2026-12-12 — Step 04 complete
 
