@@ -21,12 +21,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install Node Dependencies
-        run: |
-          npm install
-          npm --prefix apps/desktop install
+        run: npm ci
 
       - name: Run Full Integration Tests
         env:

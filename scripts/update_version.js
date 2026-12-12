@@ -11,6 +11,7 @@ const path = require('path');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const ROOT_PKG = path.join(ROOT_DIR, 'package.json');
 const DESKTOP_PKG = path.join(ROOT_DIR, 'apps/desktop/package.json');
+const ROOT_LOCK = path.join(ROOT_DIR, 'package-lock.json');
 const TAURI_CONF = path.join(ROOT_DIR, 'apps/desktop/src-tauri/tauri.conf.json');
 
 const rootData = JSON.parse(fs.readFileSync(ROOT_PKG, 'utf8'));
@@ -39,6 +40,17 @@ if (fs.existsSync(DESKTOP_PKG)) {
   const desktopData = JSON.parse(fs.readFileSync(DESKTOP_PKG, 'utf8'));
   desktopData.version = newVersion;
   fs.writeFileSync(DESKTOP_PKG, JSON.stringify(desktopData, null, 2) + '\n');
+}
+
+// Keep the authoritative workspace lock in sync with the release manifests.
+if (fs.existsSync(ROOT_LOCK)) {
+  const lockData = JSON.parse(fs.readFileSync(ROOT_LOCK, 'utf8'));
+  lockData.version = newVersion;
+  if (lockData.packages?.['']) lockData.packages[''].version = newVersion;
+  if (lockData.packages?.['apps/desktop']) {
+    lockData.packages['apps/desktop'].version = newVersion;
+  }
+  fs.writeFileSync(ROOT_LOCK, JSON.stringify(lockData, null, 2) + '\n');
 }
 
 // 3. Tauri configuration

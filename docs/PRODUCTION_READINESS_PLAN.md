@@ -253,8 +253,14 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Steps 05d2b–05d2c, 05d3, 05e and 06–22 pending**.
-Next run: **Step 05d2b only — generated Android WebView/WSS and native download trust enforcement**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d2, 05d or 05 complete.
+Current state: **Steps 01–02, 04 and 16 complete in the repository; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Steps 05d2b–05d2c, 05d3, 05e, 06–15 and 17–22 pending**.
+Step 05d2b remains the transport dependency for Steps 06–12. Step 16 was selected independently while the Android transport decision is pending. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d2, 05d or 05 complete.
+
+### 2026-12-12 — Step 16 repository implementation complete; CI verification pending
+
+- Node 24 is the common CI, release and local runtime (`.node-version`). The root npm workspace `package-lock.json` is authoritative for the Electron app and generated Android web bundle. The redundant desktop lock was removed. Generated Java Android builds are handled by `scripts/build_apks.sh`; Tauri and Flutter are not current shipped targets, so their lockfile policy awaits a platform scope decision.
+- CI and all release jobs now use `npm ci`; release jobs install before applying the build version. `scripts/update_version.js` updates the root lock metadata with package versions. The root and desktop lock entries were reconciled from 1.0.4 to current 1.0.5. No dependency versions were upgraded.
+- Local `npm ci --dry-run --ignore-scripts --offline --no-audit --no-fund` and `npm run build:desktop` passed; the build left `package-lock.json` unchanged. A separate temporary-directory clean install could not finish offline because `yocto-queue` was not in the local npm cache. The pushed CI run is required for clean-install evidence. Stale-lock failure should be verified with online registry access or CI; the offline fixture failed due to an uncached package before lock validation.
 
 ### 2026-12-12 — Step 05d2a complete
 
