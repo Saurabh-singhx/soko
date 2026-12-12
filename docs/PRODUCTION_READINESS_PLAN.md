@@ -75,7 +75,7 @@ Scope: `packages/security/src/tlsEngine.js`, fingerprint helpers, pairing flows,
 
 Done when: all supported client types reject an untrusted bridge and can enroll the legitimate bridge. Transport rollout must wait for compatible clients.
 
-This step is split into one-run substeps: **05a** harden and verify bridge certificate generation, loading, permissions, SANs, persistence and expiry behavior; **05b** enroll and verify the bridge identity in Electron; **05c** enroll and verify it in Flutter native networking; **05d** resolve browser companion trust/enrollment and run cross-client spoof, renewal and re-enrollment tests. Complete only one substep per run. No Step 06 transport enforcement until all supported clients pass 05d.
+This step is split into one-run substeps: **05a** harden and verify bridge certificate generation, loading, permissions, SANs, persistence and expiry behavior; **05b** enroll and verify the bridge identity in Electron; **05c** revalidate Flutter native bridge networking and its applicability to shipped clients; **05d** implement authenticated enrollment and pin validation in the generated Android Java/WebView APK client; **05e** resolve browser companion trust/enrollment and run cross-client spoof, renewal and re-enrollment tests. Complete only one substep per run. No Step 06 transport enforcement until all supported clients pass 05e.
 
 ### 06 — Enforce secure LAN transport and credential migration (S-02)
 
@@ -249,8 +249,15 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05b complete; Steps 05c–05d and 06–22 pending**.
-Next run: **Step 05c only — Flutter native bridge identity enrollment and verification**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 or 05 complete.
+Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c complete; Steps 05d–05e and 06–22 pending**.
+Next run: **Step 05d only — generated Android Java/WebView bridge identity enrollment and verification**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 or 05 complete.
+
+### 2026-12-12 — Step 05c applicability review complete
+
+- Revalidated the release target: `scripts/build_apks.sh` compiles generated Java/WebView APKs; the Flutter source is not part of that build and Flutter/Dart remain unavailable on PATH. The Flutter QR parser accepts fingerprint text but does not connect. Its pairing screen only displays the parsed host/PIN and claims pairing in a snackbar; `MobileBleService` simulates scanning and packet sends. Searches across `apps/mobile/lib` found no Flutter bridge HTTP/WebSocket client, `HttpClient`, `WebSocket.connect`, or certificate callback to pin. A separate Flutter `HotspotFileServer` serves phone files over HTTP with a URL token; that dormant and distinct transfer surface remains in the transport/transfer review.
+- Decision: no Flutter certificate pinning code can be wired to a real bridge connection in the current shipped APK path. Adding a standalone verifier here would not protect the distributed client. Mark 05c complete as **not applicable to the configured release**, not as proof of Flutter security. If Flutter becomes a release target, this substep must be reopened and implemented against its real network client before release.
+- The generated Java/WebView client is the active native Android target. Its SSL-error handler compares a stored fingerprint, and its notification sender creates an `HttpsURLConnection` with a custom trust manager and permissive hostname verifier; enrollment and complete pin enforcement require a dedicated 05d run. Browser trust and cross-client runtime evidence follow in 05e.
+- Validation: read-only source/build-path inventory and `git diff --check`; no Flutter or Android build/runtime test was run. Stop: 05d was not started.
 
 ### 2026-12-12 — Step 05b complete
 
