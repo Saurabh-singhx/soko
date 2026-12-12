@@ -23,7 +23,7 @@ Electron is the desktop package entry point, but Tauri configuration and depende
 
 ## Ordered steps
 
-Steps 01–02 are complete; Step 03a preparation is complete, with Step 03 recovery still in progress; Steps 04–22 are pending. Dependencies are cumulative in the default sequence; explicit dependencies identify especially important boundaries. See [the initial baseline](PRODUCTION_READINESS_BASELINE.md) before relying on historical audit claims: WebSocket buffering/masking and macOS release configuration have changed. Later progress entries record changes since that baseline.
+Steps 01–02 and 04 are complete; Step 03 recovery remains in progress; Steps 05–22 are pending. Dependencies are cumulative in the default sequence; explicit dependencies identify especially important boundaries. See [the initial baseline](PRODUCTION_READINESS_BASELINE.md) before relying on historical audit claims: WebSocket buffering/masking and macOS release configuration have changed. Later progress entries record changes since that baseline.
 
 ### 01 — Establish the current baseline and release scope
 
@@ -247,8 +247,15 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 complete; Step 03a complete; Step 03b complete; Step 03c installation migration pending; Steps 04–22 pending**.
-Next run: **Step 04 only — transport and capability threat model**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 complete.
+Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05–22 pending**.
+Next run: **Step 05 only — verified certificate enrollment and lifecycle**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 complete.
+
+### 2026-12-12 — Step 04 complete
+
+- Evidence and design: [TRANSPORT_THREAT_MODEL.md](TRANSPORT_THREAT_MODEL.md) inventories all bridge HTTP routes, inbound WebSocket packet families, CLI whitelist, agent and file paths, current gates and host effects. It defines per-device capabilities, loopback/LAN and browser/native boundaries, Host/Origin admission, v2 enrollment and credential migration, a one-use WebSocket ticket handshake, initial resource limits and adversarial acceptance cases.
+- Revalidated findings: loopback HTTP/WS is implicitly authorized; remote HTTP accepts `?token=`; WebSocket upgrade omits Host/Origin validation; active PIN and pair-status credentials, live audio and several mutations have no route-level bearer gate; the five-name privileged-packet list does not cover all effects. `test` and `agy-test` remain in the remote CLI whitelist. These are documented findings, not fixed controls.
+- Validation: source-level route/packet inventory and `git diff --check` only. No live bridge or security test was run; implementation and runtime proof belong to Steps 05–12.
+- Stop: Step 05 was not started. Step 03 external follow-up remains open as recorded above.
 
 ### 2026-12-08 — Step 01 complete
 
