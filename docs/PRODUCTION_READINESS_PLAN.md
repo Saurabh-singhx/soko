@@ -248,7 +248,7 @@ Done when: all release criteria have evidence and independent-review findings ar
 ## Progress and handoff
 
 Current state: **Steps 01–02 complete; Step 03a complete; Step 03b complete; Step 03c installation migration pending; Steps 04–22 pending**.
-Next run: **finish Step 03d host-side cleanup follow-up**. Writable remote/local history is cleaned and verified. Closed PR #1 retains a GitHub-managed old ref; see [execution evidence and prepared support request](HISTORY_CLEANUP_RESULT.md). Step 03c remains deferred.
+Next run: **Step 04 only — transport and capability threat model**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 complete.
 
 ### 2026-12-08 — Step 01 complete
 
@@ -370,3 +370,8 @@ Owner requested leaving the reinstall step and moving on. Prepared an isolated h
 Owner authorized necessary cleanup. Atomic expected-old-ID updates rewrote main/master and all five version tags while release automation was disabled; workflow restored with no release triggered. Fresh remote and local scans each passed across 877 blobs. Current application source tree was preserved exactly; safe signing example restored. Local backup branch sanitized, secret-retaining checkpoint refs removed, reflogs expired, old key object pruned. Corrected the earlier invalid rehearsal table; actual ref manifest is in HISTORY_CLEANUP_RESULT.md.
 
 Closed PR #1 still retains a GitHub-managed old ref. No listed forks/caches; existing release assets and 30 binary workflow artifacts retained, without a complete content scan. Support-request draft prepared but not sent. Step 03d remains open for host-side follow-up; do not claim all historical copies erased. Step 03c remains deferred. No new release or device action.
+
+
+### 2026-12-12 — Step 03d host-side follow-up assessed
+
+Rechecked remote refs: rewritten branches/tags remain; GitHub-managed closed PR #1 still points to the old commit. GitHub API reports no forks or Actions caches and 30 named binary artifacts. Current release workflow upload paths and Electron packaging rules do not include signing key files, but existing binaries were not exhaustively inspected. No artifact/release deletion or support message was sent. GitHub's host-side PR/cache cleanup requires a support case; the prepared request remains in HISTORY_CLEANUP_RESULT.md. Mark Step 03d open for this external action. Step 03c remains deferred at owner request. Next independent work may start Step 04 in a separate run, without claiming Step 03 complete.
