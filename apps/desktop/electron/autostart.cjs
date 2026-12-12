@@ -24,4 +24,12 @@ function desktopExec(options) {
   if (/[\r\n]/.test(options.path)) throw new Error('Invalid startup path');
   return [quote(options.path), ...options.args].join(' ');
 }
-module.exports = { loginOptions, linuxLaunch, desktopExec };
+function savedAutoStartPreference(prefPath, readFile = fs.readFileSync) {
+  try {
+    const saved = JSON.parse(readFile(prefPath, 'utf8'));
+    return typeof saved.enabled === 'boolean' ? saved.enabled : null;
+  } catch {
+    return null;
+  }
+}
+module.exports = { loginOptions, linuxLaunch, desktopExec, savedAutoStartPreference };

@@ -43,7 +43,7 @@ const { createBridgeCertificateTrust } = require('./bridge-certificate.cjs');
 let bridgeCertificateTrust = null;
 
 // Linux & Windows Auto-Start Manager
-const { loginOptions, linuxLaunch, desktopExec } = require('./autostart.cjs');
+const { loginOptions, linuxLaunch, desktopExec, savedAutoStartPreference } = require('./autostart.cjs');
 const AUTOSTART_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart');
 const AUTOSTART_FILE = path.join(AUTOSTART_DIR, 'soko.desktop');
 
@@ -788,17 +788,11 @@ if (!gotTheLock) {
       openSettingsWindow();
     }
 
-    // Auto-register startup if not previously disabled (defaults to true for background HUD)
+    // Apply only a saved choice. A new installation does not register for system startup.
     try {
       const prefPath = path.join(app.getPath('userData'), 'autostart.json');
-      let autoStartVal = true;
-      if (fs.existsSync(prefPath)) {
-        const pref = JSON.parse(fs.readFileSync(prefPath, 'utf8'));
-        if (typeof pref.enabled === 'boolean') {
-          autoStartVal = pref.enabled;
-        }
-      }
-      setAutoStart(autoStartVal);
+      const savedChoice = savedAutoStartPreference(prefPath);
+      if (savedChoice !== null) setAutoStart(savedChoice);
     } catch (e) {
       console.warn('[AutoStart] Initialization error:', e.message);
     }

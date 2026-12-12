@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { loginOptions, linuxLaunch, desktopExec } = require('../apps/desktop/electron/autostart.cjs');
+const { loginOptions, linuxLaunch, desktopExec, savedAutoStartPreference } = require('../apps/desktop/electron/autostart.cjs');
 const healthy = () => ({ uid: 0, mode: 0o104755 });
 const broken = () => ({ uid: 1000, mode: 0o100755 });
 assert.deepEqual(linuxLaunch({}, '/tmp/build/soko', ['--no-sandbox'], () => true, healthy), {path:'/opt/Soko/soko', args:['--autostart']});
@@ -10,4 +10,8 @@ assert.deepEqual(loginOptions('win32', { PORTABLE_EXECUTABLE_FILE: 'C:\\Apps\\So
 assert.deepEqual(loginOptions('win32', {}, 'C:\\Program Files\\Soko\\soko.exe'), {path:'C:\\Program Files\\Soko\\soko.exe', args:['--autostart']});
 assert.equal(desktopExec({path:'/home/user/My Soko/soko', args:['--autostart']}), '"/home/user/My Soko/soko" --autostart');
 assert.throws(() => desktopExec({path:'/tmp/app\nHidden=true',args:[]}));
+assert.equal(savedAutoStartPreference('/missing', () => { throw new Error('ENOENT'); }), null);
+assert.equal(savedAutoStartPreference('/choice', () => '{"enabled":true}'), true);
+assert.equal(savedAutoStartPreference('/choice', () => '{"enabled":false}'), false);
+assert.equal(savedAutoStartPreference('/choice', () => '{"enabled":"true"}'), null);
 console.log('PASS: installed Linux sandbox preference, portable opt-in flags, AppImage paths, Windows portable/installed paths, and desktop quoting.');

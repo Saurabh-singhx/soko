@@ -253,7 +253,7 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02, 04 and 16 complete in the repository; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Steps 05d2b–05d2c, 05d3, 05e, 06–15 and 17–22 pending**.
+Current state: **Steps 01–02, 04 and 16 complete in the repository; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Step 15 startup preference substep complete; Steps 05d2b–05d2c, 05d3, 05e, 06–14, remainder of 15, and 17–22 pending**.
 Step 05d2b remains the transport dependency for Steps 06–12. Step 16 was selected independently while the Android transport decision is pending. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d2, 05d or 05 complete.
 
 ### 2026-12-12 — Step 16 dependency install gate complete
@@ -268,6 +268,11 @@ Step 05d2b remains the transport dependency for Steps 06–12. Step 16 was selec
 - The manually supplied release version now enters through an environment variable and is validated before being written to job outputs. Dependabot is configured for weekly npm and GitHub Actions updates.
 - Release publication was not exercised. Step 17 still needs applicable scans, failure fixtures, and external repository protection checks; Steps 19–20 remain prerequisites to a production release.
 - A production dependency audit gate was added to CI after `npm audit --omit=dev --audit-level=high` reported zero findings on 2026-12-12. The full dependency audit reports 19 findings (1 critical, 4 high), including Electron and build tools; these require reviewed upgrades and a build validation before a full audit gate can pass. Secret scanning and Android permission review remain pending.
+
+### 2026-12-12 — Step 15 startup preference substep complete
+
+- Packaged Electron now registers for system startup only when a saved boolean preference exists. A first launch leaves startup unregistered; existing true/false choices are reapplied. An existing OS startup entry with no saved preference is left as found pending an explicit user choice.
+- `node tests/test_autostart.js` and `npm run build:desktop` passed. Bridge ownership and occupied-port behavior remain pending, so Step 15 is not complete.
 
 ### 2026-12-12 — Step 05d2a complete
 
