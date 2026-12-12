@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openFile: (filename) => ipcRenderer.send('soko:open-file', filename),
   openExternal: (url) => ipcRenderer.send('soko:open-external', url),
   getVersion: () => ipcRenderer.invoke('soko:get-version'),
+  getBridgeCertificateStatus: () => ipcRenderer.invoke('soko:bridge-certificate-status'),
+  enrollBridgeCertificate: () => ipcRenderer.invoke('soko:bridge-certificate-enroll'),
   getAutoStart: () => ipcRenderer.invoke('soko:get-autostart'),
   setAutoStart: (enable) => ipcRenderer.invoke('soko:set-autostart', enable),
   moveWindow: (deltaX, deltaY) => ipcRenderer.send('soko:move-window', { deltaX, deltaY }),

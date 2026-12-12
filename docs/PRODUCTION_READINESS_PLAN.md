@@ -249,8 +249,16 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Step 05a complete; Steps 05b–05d and 06–22 pending**.
-Next run: **Step 05b only — Electron bridge identity enrollment and verification**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 or 05 complete.
+Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05b complete; Steps 05c–05d and 06–22 pending**.
+Next run: **Step 05c only — Flutter native bridge identity enrollment and verification**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 or 05 complete.
+
+### 2026-12-12 — Step 05b complete
+
+- Revalidated Electron behavior: `certificate-error` previously accepted every certificate for `localhost`/`127.0.0.1`, while the renderer used HTTP/WS on port 8766. The desktop's local identity file was not pinned, and the settings copy claimed TLS was already active.
+- Changes: Electron now uses the session certificate verification callback for every local TLS connection, validates the peer X.509 certificate against the protected local bridge certificate/key and a persistent userData fingerprint pin, and leaves other hosts to Chromium's normal verification. The first pin is enrolled from the local config identity; a changed identity is blocked until the owner reviews the old/new fingerprints in a main-process dialog from Settings. The dialog's expected fingerprint is checked again before writing the new pin. Electron renderer bridge traffic now uses HTTPS/WSS; the plaintext development browser path remains for Step 06. The old localhost-wide certificate exception was removed.
+- Validation: four isolated certificate-trust tests passed (initial enrollment, persistence, spoofed localhost peer, changed identity, explicit re-enrollment, malformed/missing pin and identity). Desktop TypeScript/Vite production build and main-process syntax check passed; `git diff --check` passed. The build retains its existing large-chunk warning. No installed Electron runtime or live bridge TLS smoke test was run.
+- Limits: the main-process bridge-alive probe still uses HTTP and is addressed in Step 15; no untrusted renderer/IPC audit was performed beyond restricting the new enrollment IPC to the Settings main frame (Step 14). Chromium caches verification results, so Settings instructs a restart after re-enrollment. Flutter and browser enrollment remain in 05c–05d; Step 05 and LAN readiness remain open.
+- Stop: 05c and later steps were not started.
 
 ### 2026-12-12 — Step 05a complete
 

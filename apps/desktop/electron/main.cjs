@@ -32,12 +32,15 @@ if (process.platform === 'linux' && !process.argv.some((arg) => arg.startsWith('
   return;
 }
 
-const { app, BrowserWindow, ipcMain, Tray, Menu, screen, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, screen, shell, nativeImage, session, dialog } = require('electron');
 const path = require('path');
 const http = require('http');
 const { spawn, fork } = require('child_process');
 const fs = require('fs');
 const os = require('os');
+const { createBridgeCertificateTrust } = require('./bridge-certificate.cjs');
+
+let bridgeCertificateTrust = null;
 
 // Linux & Windows Auto-Start Manager
 const { loginOptions, linuxLaunch, desktopExec } = require('./autostart.cjs');
@@ -694,22 +697,16 @@ if (!gotTheLock) {
     } catch {}
   });
 
-  // Zero-Trust TLS Hardening: Allow self-signed certificates for local loopback (localhost / 127.0.0.1)
-  app.on('certificate-error', (event, webContents, url, error, certificate, callback) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
-        event.preventDefault();
-        callback(true);
-        return;
-      }
-    } catch {}
-    callback(false);
-  });
-
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     await ensureBridgeServer();
+    bridgeCertificateTrust = createBridgeCertificateTrust({ pinPath: path.join(app.getPath('userData'), 'bridge_certificate_pin.json') });
+    // This runs for every TLS verification, including certificates already trusted by the OS.
+    // Other hosts keep Chromium's normal verification result.
+    session.defaultSession.setCertificateVerifyProc((request, callback) => {
+      const verified = bridgeCertificateTrust.verify(request.hostname, request.certificate);
+      callback(verified === null ? -3 : verified ? 0 : -2);
+    });
     createIslandWindow();
     createTray();
 
@@ -817,6 +814,30 @@ if (!gotTheLock) {
 // IPC Handlers
 ipcMain.handle('soko:get-autostart', () => {
   return getAutoStart();
+});
+
+ipcMain.handle('soko:bridge-certificate-status', () => {
+  return bridgeCertificateTrust?.status() || { state: 'unavailable', current: null, trusted: null };
+});
+
+ipcMain.handle('soko:bridge-certificate-enroll', async (event) => {
+  if (!settingsWindow || settingsWindow.isDestroyed() || event.sender !== settingsWindow.webContents ||
+      event.senderFrame !== settingsWindow.webContents.mainFrame) {
+    throw new Error('Bridge certificate enrollment requires the Settings window');
+  }
+  if (!bridgeCertificateTrust) throw new Error('Bridge certificate trust is unavailable');
+  const before = bridgeCertificateTrust.status();
+  if (!before.current) throw new Error('Bridge certificate is unavailable');
+  const answer = await dialog.showMessageBox(settingsWindow, {
+    type: 'warning',
+    buttons: ['Cancel', 'Trust certificate'],
+    defaultId: 0,
+    cancelId: 0,
+    message: 'Trust this bridge certificate?',
+    detail: `Current fingerprint:\n${before.current}\n\nPreviously trusted:\n${before.trusted || 'None'}\n\nOnly continue if this identity change is expected. Restart Soko after enrollment.`,
+  });
+  if (answer.response !== 1) return before;
+  return bridgeCertificateTrust.enroll({ allowReplacement: true, expectedFingerprint: before.current });
 });
 
 ipcMain.handle('soko:set-autostart', (_event, enable) => {

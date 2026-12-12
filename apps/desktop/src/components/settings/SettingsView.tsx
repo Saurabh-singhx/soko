@@ -167,10 +167,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const hasAutoScannedRef = useRef(false);
 
   const [copiedFingerprint, setCopiedFingerprint] = useState(false);
+  const [bridgeTrust, setBridgeTrust] = useState<{ state: string; current: string | null; trusted: string | null; error?: string } | null>(null);
+  const [bridgeTrustNotice, setBridgeTrustNotice] = useState<string | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
   const [revokeConfirm, setRevokeConfirm] = useState(false);
   const [revokeSuccessMessage, setRevokeSuccessMessage] = useState<string | null>(null);
   const certFingerprint = connectionService.getCertFingerprint();
+
+  useEffect(() => {
+    if (activeTab !== 'security') return;
+    window.electronAPI?.getBridgeCertificateStatus?.().then(setBridgeTrust).catch((error) => {
+      setBridgeTrustNotice(error.message);
+    });
+  }, [activeTab]);
+
+  const enrollBridgeCertificate = async () => {
+    if (!bridgeTrust?.current || !window.electronAPI?.enrollBridgeCertificate) return;
+    try {
+      const result = await window.electronAPI.enrollBridgeCertificate();
+      setBridgeTrust(result);
+      if (result.state === 'trusted') setBridgeTrustNotice('Bridge identity enrolled. Restart Soko to reconnect.');
+    } catch (error: any) {
+      setBridgeTrustNotice(error.message);
+    }
+  };
 
   const handleRevokeAllSessions = async () => {
     setIsRevoking(true);
@@ -1575,17 +1595,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                   <h3 className="text-xs font-semibold text-white">Transport Layer Security (TLS / HTTPS & WSS)</h3>
                 </div>
                 <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                  Active (Strict)
+                  {bridgeTrust?.state === 'trusted' ? 'Bridge identity verified' : bridgeTrust?.state || 'Checking'}
                 </span>
               </div>
               <p className="text-[13px] text-linear-text-secondary">
-                Ephemeral local X.509 certificate generated on initialization. Protects all REST queries, audio streams, and WebSocket frames against LAN packet sniffers.
+                Electron pins the local bridge certificate for HTTPS and WSS. A changed certificate needs your approval before it is trusted.
               </p>
+              {bridgeTrust?.state === 'changed' && (
+                <p className="text-xs text-amber-300">Bridge certificate changed. Local bridge connections are blocked until you verify the new fingerprint.</p>
+              )}
+              {bridgeTrust?.state === 'unavailable' && (
+                <p className="text-xs text-amber-300">Bridge certificate unavailable: {bridgeTrust.error}</p>
+              )}
+              {bridgeTrustNotice && <p className="text-xs text-amber-300">{bridgeTrustNotice}</p>}
+              {bridgeTrust?.current && bridgeTrust.state !== 'trusted' && (
+                <button type="button" onClick={enrollBridgeCertificate} className="self-start px-3 py-1.5 rounded bg-white/10 text-xs text-white hover:bg-white/20">
+                  Trust current bridge certificate
+                </button>
+              )}
               <div className="bg-black/40 border border-white/5 rounded-lg p-2.5 flex items-center justify-between gap-2">
                 <div className="flex flex-col gap-0.5 overflow-hidden">
                   <span className="text-xs font-mono uppercase text-linear-text-tertiary">SHA-256 Certificate Fingerprint</span>
                   <span className="text-[13px] font-mono text-linear-text-primary truncate">
-                    {certFingerprint || 'Calculating on bridge startup...'}
+                    {bridgeTrust?.current || certFingerprint || 'Calculating on bridge startup...'}
                   </span>
                 </div>
                 {certFingerprint && (

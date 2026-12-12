@@ -264,6 +264,8 @@ declare global {
       openFile: (filename: string) => void;
       openExternal: (url: string) => void;
       getVersion: () => Promise<string>;
+      getBridgeCertificateStatus?: () => Promise<{ state: string; current: string | null; trusted: string | null; error?: string }>;
+      enrollBridgeCertificate?: () => Promise<{ state: string; current: string | null; trusted: string | null; error?: string }>;
       getAutoStart: () => Promise<boolean>;
       setAutoStart: (enable: boolean) => Promise<boolean>;
       moveWindow: (deltaX: number, deltaY: number) => void;
