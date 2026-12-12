@@ -34,11 +34,11 @@ if (process.platform === 'linux' && !process.argv.some((arg) => arg.startsWith('
 
 const { app, BrowserWindow, ipcMain, Tray, Menu, screen, shell, nativeImage, session, dialog } = require('electron');
 const path = require('path');
-const http = require('http');
 const { spawn, fork } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const { createBridgeCertificateTrust } = require('./bridge-certificate.cjs');
+const { checkBridgeAlive } = require('./bridge-health.cjs');
 
 let bridgeCertificateTrust = null;
 
@@ -362,23 +362,9 @@ try {
   console.warn('Failed to ensure transfers directory:', e.message);
 }
 
-// Check if bridge server is alive
-function checkBridgeAlive(port = 8766) {
-  return new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${port}/api/status`, { timeout: 800 }, (res) => {
-      resolve(res.statusCode === 200);
-    });
-    req.on('error', () => resolve(false));
-    req.on('timeout', () => {
-      req.destroy();
-      resolve(false);
-    });
-  });
-}
-
 // Start local background bridge if not already running
 async function ensureBridgeServer() {
-  const isAlive = await checkBridgeAlive(8766);
+  const isAlive = await checkBridgeAlive(8766, bridgeCertificateTrust);
   if (!isAlive && fs.existsSync(BRIDGE_SCRIPT)) {
     console.log('[Soko Desktop] Launching local bridge daemon on :8766...');
     try {
@@ -699,8 +685,8 @@ if (!gotTheLock) {
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
-    await ensureBridgeServer();
     bridgeCertificateTrust = createBridgeCertificateTrust({ pinPath: path.join(app.getPath('userData'), 'bridge_certificate_pin.json') });
+    await ensureBridgeServer();
     // This runs for every TLS verification, including certificates already trusted by the OS.
     // Other hosts keep Chromium's normal verification result.
     session.defaultSession.setCertificateVerifyProc((request, callback) => {

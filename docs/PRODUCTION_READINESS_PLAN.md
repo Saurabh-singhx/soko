@@ -273,6 +273,7 @@ Step 05d2b remains the transport dependency for Steps 06–12. Step 16 was selec
 
 - Packaged Electron now registers for system startup only when a saved boolean preference exists. A first launch leaves startup unregistered; existing true/false choices are reapplied. An existing OS startup entry with no saved preference is left as found pending an explicit user choice.
 - `node tests/test_autostart.js` and `npm run build:desktop` passed. Bridge ownership and occupied-port behavior remain pending, so Step 15 is not complete.
+- Desktop bridge health now uses HTTPS and verifies the peer certificate against the local enrolled bridge identity before accepting an existing listener. An isolated test with disposable certificates and ephemeral loopback ports passed for the valid bridge, wrong certificate, plaintext spoof and unhealthy status. Process ownership, startup race handling and frontend HTTP traffic remain pending; the health check alone does not close Step 15 or Step 06.
 
 ### 2026-12-12 — Step 05d2a complete
 
