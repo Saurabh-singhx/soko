@@ -17,6 +17,7 @@ export type PairingTabMode = 'web' | 'native';
 
 interface UniversalQrCardProps {
   sasPin: string;
+  certFingerprint: string | null;
   localIps: string[];
   port?: number;
   onRegeneratePin: () => void;
@@ -29,6 +30,7 @@ interface UniversalQrCardProps {
  */
 export const UniversalQrCard: React.FC<UniversalQrCardProps> = ({
   sasPin,
+  certFingerprint,
   localIps,
   port = 8766,
   onRegeneratePin,
@@ -82,13 +84,14 @@ export const UniversalQrCard: React.FC<UniversalQrCardProps> = ({
 
   // Build payloads for each mode
   const { webUrl, nativeUri, activePayload } = useMemo(() => {
-    // First pairing must use the bridge's HTTP listener: the phone has not yet
-    // stored the desktop's self-signed certificate fingerprint.
+    // Browser enrollment is handled separately; the native scanner receives
+    // the certificate identity directly from the desktop's on-screen QR.
     const scheme = 'http';
     const params = new URLSearchParams();
     params.set('pair', '1');
     params.set('pin', cleanPin);
     params.set('exp', String(expirationTimestamp));
+    if (certFingerprint) params.set('fp', certFingerprint);
     const alts = localIps.filter((ip) => ip !== selectedIp && ip !== '127.0.0.1');
     if (alts.length > 0) params.set('alts', alts.join(','));
 
@@ -98,8 +101,9 @@ export const UniversalQrCard: React.FC<UniversalQrCardProps> = ({
     nParams.set('host', selectedIp);
     nParams.set('port', String(port));
     nParams.set('pin', cleanPin);
-    nParams.set('tls', '0');
+    nParams.set('tls', '1');
     nParams.set('exp', String(expirationTimestamp));
+    if (certFingerprint) nParams.set('fp', certFingerprint);
     if (alts.length > 0) nParams.set('alts', alts.join(','));
 
     const native = `soko://pair?${nParams.toString()}`;
@@ -107,13 +111,13 @@ export const UniversalQrCard: React.FC<UniversalQrCardProps> = ({
     return {
       webUrl: web,
       nativeUri: native,
-      activePayload: mode === 'native' ? native : web,
+      activePayload: mode === 'native' ? (certFingerprint ? native : '') : web,
     };
-  }, [selectedIp, localIps.join(','), port, cleanPin, expirationTimestamp, mode]);
+  }, [selectedIp, localIps.join(','), port, cleanPin, certFingerprint, expirationTimestamp, mode]);
 
   // Generate SVG QR matrix
   const qrSvg = useMemo(() => {
-    if (!selectedIp || cleanPin.length !== 6) return '';
+    if (!selectedIp || cleanPin.length !== 6 || !activePayload) return '';
     try {
       return generateQrSvg(activePayload, {
         size: 232,
@@ -230,7 +234,7 @@ export const UniversalQrCard: React.FC<UniversalQrCardProps> = ({
         />
       ) : (
         <div className="w-full rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-4 text-[11px] text-amber-200">
-          Waiting for this desktop's local network address. Connect to Wi-Fi, then reopen pairing.
+          Waiting for this desktop's network address and certificate fingerprint. Connect to Wi-Fi, then reopen pairing.
         </div>
       )}
 

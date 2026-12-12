@@ -77,6 +77,8 @@ Done when: all supported client types reject an untrusted bridge and can enroll 
 
 This step is split into one-run substeps: **05a** harden and verify bridge certificate generation, loading, permissions, SANs, persistence and expiry behavior; **05b** enroll and verify the bridge identity in Electron; **05c** revalidate Flutter native bridge networking and its applicability to shipped clients; **05d** implement authenticated enrollment and pin validation in the generated Android Java/WebView APK client; **05e** resolve browser companion trust/enrollment and run cross-client spoof, renewal and re-enrollment tests. Complete only one substep per run. No Step 06 transport enforcement until all supported clients pass 05e.
 
+Step 05d is further split because the generated APK has distinct QR enrollment, WebView and native HTTPS clients: **05d1** add the bridge fingerprint to the desktop QR, enroll the pin through an explicit native confirmation tied to the scanned host, and prevent response-driven pin replacement; **05d2** enforce the pin and hostname on WebView/WSS and native notification/download requests, without a generic SSL-error bypass; **05d3** compile the generated variants and run spoof, renewal and installed-client checks. Complete one 05d substep per run; leave 05d open until 05d3 passes. Android's WebView API documentation advises cancelling SSL errors, so 05d2 must select a trust path that does not call `SslErrorHandler.proceed()` for arbitrary recoverable errors.
+
 ### 06 — Enforce secure LAN transport and credential migration (S-02)
 
 Depends on: 04–05.
@@ -249,8 +251,16 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c complete; Steps 05d–05e and 06–22 pending**.
-Next run: **Step 05d only — generated Android Java/WebView bridge identity enrollment and verification**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03 or 05 complete.
+Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c and 05d1 complete; Steps 05d2–05d3, 05e and 06–22 pending**.
+Next run: **Step 05d2 only — generated Android WebView and native HTTPS trust enforcement**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d or 05 complete.
+
+### 2026-12-12 — Step 05d1 complete
+
+- Revalidated: the desktop QR omitted the certificate fingerprint and native URI advertised `tls=0`; the generated Android bridge exposed `saveCertFingerprint` to JavaScript, so an unauthenticated pairing response could silently replace the pin. The companion scanner also accepted native URL parameters without a camera scan. Existing WebView `onReceivedSslError` calls `proceed()` for a matching fingerprint, and the notification HTTPS client has a permissive hostname verifier; both remain 05d2 work.
+- Changes: desktop native QR now includes the bridge's SHA-256 fingerprint and advertises TLS. The generated Android bridge validates IPv4 host, port and fingerprint, shows an Android confirmation with the new and previously trusted fingerprints, and commits host and pin together only after approval. Native pairing requires an in-app QR scan; it forces HTTPS/WSS, restricts connection to the enrolled host, rejects response fingerprints that differ from the stored pin, and no longer accepts network-driven pin replacement. Unpairing preserves the bridge identity pin; changing desktops requires a new scan and confirmation. Browser mode retains its existing path for 05e.
+- Validation: extracted generated `MainActivity.java` compiled with `javac -source 8 -target 8` against Android SDK 35 using minimal local stubs; `bash -n scripts/build_apks.sh`, desktop TypeScript/Vite build, companion inline JavaScript syntax check, and `git diff --check` passed. The universal QR suite passed 16/16 outside the sandbox; inside the sandbox one test could not read network interfaces. No signed APK or installed-device test was run.
+- Limits: Step 05d1 establishes enrollment but does **not** yet make WebView/WSS or native background HTTPS pin enforcement complete. Android's [WebView SSL error API](https://developer.android.com/reference/android/webkit/WebViewClient#onReceivedSslError(android.webkit.WebView,android.webkit.SslErrorHandler,android.net.http.SslError)) recommends cancelling errors; 05d2 must replace the existing `proceed()` path with a supported trust architecture. Mixed content, legacy plaintext clients and URL credentials remain for later transport steps. No release readiness is claimed.
+- Stop: 05d2 and later steps were not started.
 
 ### 2026-12-12 — Step 05c applicability review complete
 

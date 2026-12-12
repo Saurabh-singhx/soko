@@ -295,6 +295,7 @@ EOF
 package com.soko.${APP_ID};
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -337,6 +338,9 @@ import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
 import java.net.URL;
 import java.net.HttpURLConnection;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends Activity {
     private static final int FILECHOOSER_RESULTCODE = 1001;
@@ -567,6 +571,9 @@ public class MainActivity extends Activity {
         public void saveBridgeIp(String ip) {
             try {
                 SharedPreferences prefs = getSharedPreferences("soko_prefs", MODE_PRIVATE);
+                String enrolled = prefs.getString("bridge_ip", "");
+                String pin = prefs.getString("cert_fp", "");
+                if (pin != null && !pin.isEmpty() && !enrolled.equals(ip)) return;
                 prefs.edit().putString("bridge_ip", ip).apply();
             } catch (Exception e) {
                 Log.e("SokoApp", "Error saving bridge IP", e);
@@ -604,12 +611,41 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void saveCertFingerprint(String fp) {
+        public boolean enrollBridgeIdentity(String host, int port, String fingerprint) {
             try {
+                if (host == null || !host.matches("[0-9.]+") || port < 1 || port > 65535 ||
+                    fingerprint == null || !fingerprint.matches("(?i)SHA256:([0-9A-F]{2}:){31}[0-9A-F]{2}")) return false;
+                String[] parts = host.split("\\\\.");
+                if (parts.length != 4) return false;
+                for (String part : parts) {
+                    if (part.isEmpty() || part.length() > 3 || Integer.parseInt(part) > 255) return false;
+                }
+                final String target = host + ":" + port;
+                final String nextPin = fingerprint.toUpperCase(java.util.Locale.ROOT);
                 SharedPreferences prefs = getSharedPreferences("soko_prefs", MODE_PRIVATE);
-                prefs.edit().putString("cert_fp", fp != null ? fp.trim() : "").apply();
+                String oldPin = prefs.getString("cert_fp", "");
+                String oldTarget = prefs.getString("bridge_ip", "");
+                if (nextPin.equals(oldPin) && target.equals(oldTarget)) return true;
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return false;
+                final CountDownLatch decision = new CountDownLatch(1);
+                final AtomicBoolean accepted = new AtomicBoolean(false);
+                runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(oldPin == null || oldPin.isEmpty() ? "Trust desktop bridge?" : "Bridge identity changed")
+                    .setMessage("Confirm this QR is shown on your own desktop.\\n\\nHost: " + target +
+                        "\\nNew SHA-256: " + nextPin +
+                        (oldPin == null || oldPin.isEmpty() ? "" : "\\nPreviously trusted: " + oldPin))
+                    .setNegativeButton("Cancel", (dialog, which) -> decision.countDown())
+                    .setPositiveButton("Trust this bridge", (dialog, which) -> {
+                        accepted.set(true);
+                        decision.countDown();
+                    })
+                    .setOnCancelListener(dialog -> decision.countDown())
+                    .show());
+                if (!decision.await(60, TimeUnit.SECONDS) || !accepted.get()) return false;
+                return prefs.edit().putString("cert_fp", nextPin).putString("bridge_ip", target).commit();
             } catch (Exception e) {
-                Log.e("SokoApp", "Error saving cert fingerprint", e);
+                Log.e("SokoApp", "Bridge identity enrollment failed", e);
+                return false;
             }
         }
 

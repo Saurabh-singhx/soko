@@ -1867,9 +1867,22 @@
       return { host, port, pin, fp };
     }
 
-    async function connectPairingPayload(payload) {
+    function matchesNativeBridgeFingerprint(fingerprint) {
+      if (!window.SokoNative) return true;
+      const pinned = window.SokoNative.getSavedCertFingerprint?.() || '';
+      return Boolean(pinned && fingerprint && pinned.toUpperCase() === String(fingerprint).toUpperCase());
+    }
+
+    async function connectPairingPayload(payload, scannedInApp = false) {
       const candidates = payload.candidateIps || (payload.host ? [payload.host] : []);
-      const host = window.SokoUniversalScanner && candidates.length
+      if (window.SokoNative) {
+        if (!scannedInApp || !payload.host || !payload.fp ||
+            !window.SokoNative.enrollBridgeIdentity?.(payload.host, payload.port || DEFAULT_PORT, payload.fp)) {
+          showToast('Scan the QR shown on your desktop and approve its certificate to pair.', 'error');
+          return false;
+        }
+      }
+      const host = window.SokoNative ? payload.host : window.SokoUniversalScanner && candidates.length
         ? await window.SokoUniversalScanner.probeReachableHost(candidates, payload.port || DEFAULT_PORT)
         : payload.host;
       if (!host) {
@@ -1879,7 +1892,7 @@
         updatePairingUI('rejected', `Could not reach desktop. ${details}. Fully quit and restart the updated desktop bridge, then show a fresh QR. Keep both devices on the same Wi-Fi or hotspot and allow Soko through the desktop firewall.`);
         return false;
       }
-      localStorage.setItem('soko_tls_enabled', payload.tls ? '1' : '0');
+      localStorage.setItem('soko_tls_enabled', window.SokoNative ? '1' : payload.tls ? '1' : '0');
       ipInput.value = `${host}:${payload.port || DEFAULT_PORT}`;
       const pinInput = document.getElementById('sasPinInput');
       if (pinInput) pinInput.value = `${payload.pin.slice(0, 3)} ${payload.pin.slice(3, 6)}`;
@@ -2183,7 +2196,7 @@
         }
         qrHandling = true;
         showToast('Code scanned. Finding your desktop...', 'info');
-        const connected = await connectPairingPayload(payload);
+        const connected = await connectPairingPayload(payload, true);
         if (connected) {
           closeQrScanner();
           if (navigator.vibrate) navigator.vibrate(40);
@@ -2493,6 +2506,11 @@
       }
 
       const formattedPin = `${rawPin.slice(0, 3)} ${rawPin.slice(3, 6)}`;
+      if (window.SokoNative && (!window.SokoNative.getSavedCertFingerprint?.() ||
+          cleanHost(ipInput.value) !== window.SokoNative.getSavedBridgeIp?.())) {
+        showToast('Scan and approve the desktop certificate QR before pairing.', 'error');
+        return false;
+      }
       updatePairingUI('pending', 'Submitting PIN to Desktop Dynamic Island...');
       showToast('Submitting PIN to Desktop Island...', 'info');
 
@@ -2555,6 +2573,12 @@
           if (res.ok) {
             const data = await res.json();
             if (data.status === 'paired' && data.token) {
+              if (!matchesNativeBridgeFingerprint(data.certFingerprint)) {
+                clearInterval(pairPollTimer);
+                pairPollTimer = null;
+                updatePairingUI('rejected', 'Bridge certificate changed. Scan a fresh desktop QR.');
+                return;
+              }
               clearInterval(pairPollTimer);
               pairPollTimer = null;
               localStorage.setItem('soko_pair_token', data.token);
@@ -2570,9 +2594,6 @@
               }
               if (data.certFingerprint) {
                 localStorage.setItem('soko_cert_fp', data.certFingerprint);
-                if (window.SokoNative && typeof window.SokoNative.saveCertFingerprint === 'function') {
-                  window.SokoNative.saveCertFingerprint(data.certFingerprint);
-                }
               }
               isDevicePaired = true;
               setStatus('online', 'Connected');
@@ -2624,7 +2645,6 @@
       if (window.SokoNative) {
         if (typeof window.SokoNative.savePairToken === 'function') window.SokoNative.savePairToken('');
         if (typeof window.SokoNative.saveSessionKey === 'function') window.SokoNative.saveSessionKey('');
-        if (typeof window.SokoNative.saveCertFingerprint === 'function') window.SokoNative.saveCertFingerprint('');
       }
       isDevicePaired = false;
       updatePairingUI('unpaired', 'Device unlinked & forgotten. Enter PIN to re-pair.');
@@ -2687,6 +2707,7 @@
     }
 
     function isTlsActive() {
+      if (window.SokoNative) return true;
       if (window.location.protocol === 'https:' && window.location.hostname !== 'appassets.androidplatform.net') return true;
       try {
         const urlParams = new URLSearchParams(window.location.search);
@@ -2710,6 +2731,11 @@
     function connectWs() {
       const wsUrl = getWsUrl();
       const cleanTarget = cleanHost(ipInput.value);
+      if (window.SokoNative && (!window.SokoNative.getSavedCertFingerprint?.() ||
+          cleanTarget !== window.SokoNative.getSavedBridgeIp?.())) {
+        updatePairingUI('rejected', 'Bridge identity is not enrolled for this address. Scan its desktop QR.');
+        return;
+      }
       localStorage.setItem('soko_last_ip', cleanTarget);
       if (window.SokoNative && typeof window.SokoNative.saveBridgeIp === 'function') {
         window.SokoNative.saveBridgeIp(cleanTarget);
@@ -2845,6 +2871,10 @@
       }
 
       if (packet.packetType === 'PAIR_CONFIRM') {
+        if (!matchesNativeBridgeFingerprint(packet.payload?.certFingerprint)) {
+          updatePairingUI('rejected', 'Bridge certificate changed. Scan a fresh desktop QR.');
+          return;
+        }
         if (packet.payload?.sessionKey) {
           localStorage.setItem('soko_session_key', packet.payload.sessionKey);
           if (window.SokoCrypto) window.SokoCrypto.setSessionKey(packet.payload.sessionKey);
@@ -2854,9 +2884,6 @@
         }
         if (packet.payload?.certFingerprint) {
           localStorage.setItem('soko_cert_fp', packet.payload.certFingerprint);
-          if (window.SokoNative && typeof window.SokoNative.saveCertFingerprint === 'function') {
-            window.SokoNative.saveCertFingerprint(packet.payload.certFingerprint);
-          }
         }
       }
 

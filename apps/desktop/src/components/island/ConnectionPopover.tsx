@@ -719,6 +719,7 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
             <div ref={qrSectionRef}>
               <UniversalQrCard
               sasPin={sasPin}
+              certFingerprint={connectionService.getCertFingerprint()}
               localIps={localIps}
               port={bridgePort}
               onRegeneratePin={onRegeneratePin}
