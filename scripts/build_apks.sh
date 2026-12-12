@@ -1627,7 +1627,6 @@ import android.content.pm.PackageManager;
 import android.content.pm.ApplicationInfo;
 import android.util.Log;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
 import java.net.URL;
 
 public class SokoNotificationListener extends NotificationListenerService {
@@ -1676,20 +1675,25 @@ public class SokoNotificationListener extends NotificationListenerService {
         } catch (Exception ignored) {}
 
         SharedPreferences prefs = getSharedPreferences("soko_prefs", MODE_PRIVATE);
-        String bridgeIp = prefs.getString("bridge_ip", "192.168.31.210:8766");
+        String bridgeIp = prefs.getString("bridge_ip", "");
         String pairToken = prefs.getString("pair_token", "");
         String pinnedFp = prefs.getString("cert_fp", "");
-        if (bridgeIp == null || bridgeIp.trim().isEmpty()) {
-            bridgeIp = "192.168.31.210:8766";
-        }
-        if (pinnedFp != null && !pinnedFp.trim().isEmpty() && !bridgeIp.startsWith("https://")) {
-            bridgeIp = bridgeIp.replaceFirst("^http://", "");
-            bridgeIp = "https://" + bridgeIp;
-        } else if (!bridgeIp.startsWith("http://") && !bridgeIp.startsWith("https://")) {
-            bridgeIp = "http://" + bridgeIp;
-        }
-
-        final String endpoint = bridgeIp + "/api/notify";
+        // The address and pin are committed together by the native QR enrollment dialog.
+        // Old unpinned/plaintext installations must scan a new QR before background mirroring.
+        if (bridgeIp == null || !bridgeIp.matches("[0-9.]+:[0-9]{1,5}") ||
+            pinnedFp == null || !pinnedFp.matches("(?i)SHA256:([0-9A-F]{2}:){31}[0-9A-F]{2}") ||
+            pairToken == null || pairToken.trim().isEmpty()) return;
+        String[] address = bridgeIp.split(":");
+        String[] octets = address[0].split("\\\\.");
+        if (address.length != 2 || octets.length != 4) return;
+        try {
+            int port = Integer.parseInt(address[1]);
+            if (port < 1 || port > 65535) return;
+            for (String octet : octets) {
+                if (octet.isEmpty() || octet.length() > 3 || Integer.parseInt(octet) > 255) return;
+            }
+        } catch (NumberFormatException e) { return; }
+        final String endpoint = "https://" + bridgeIp + "/api/notify";
         final String finalPairToken = pairToken;
         final String finalPinnedFp = pinnedFp;
         final String jsonPayload = "{"
@@ -1706,48 +1710,53 @@ public class SokoNotificationListener extends NotificationListenerService {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                javax.net.ssl.HttpsURLConnection conn = null;
                 try {
                     URL url = new URL(endpoint);
-                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                    if (conn instanceof javax.net.ssl.HttpsURLConnection && finalPinnedFp != null && !finalPinnedFp.trim().isEmpty()) {
-                        javax.net.ssl.HttpsURLConnection httpsConn = (javax.net.ssl.HttpsURLConnection) conn;
-                        javax.net.ssl.TrustManager[] trustManagers = new javax.net.ssl.TrustManager[] {
-                            new javax.net.ssl.X509TrustManager() {
-                                public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
-                                public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) {}
-                                public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) throws java.security.cert.CertificateException {
-                                    if (chain == null || chain.length == 0) throw new java.security.cert.CertificateException("No server certificates");
-                                    try {
-                                        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-                                        byte[] digest = md.digest(chain[0].getEncoded());
-                                        StringBuilder sb = new StringBuilder();
-                                        for (byte b : digest) sb.append(String.format("%02X", b));
-                                        String cleanPinned = finalPinnedFp.replaceAll("[^0-9A-Fa-f]", "").toUpperCase();
-                                        if (!cleanPinned.equalsIgnoreCase(sb.toString())) {
-                                            throw new java.security.cert.CertificateException("Pinned certificate fingerprint mismatch!");
-                                        }
-                                    } catch (java.security.cert.CertificateException ce) {
-                                        throw ce;
-                                    } catch (Exception ex) {
-                                        throw new java.security.cert.CertificateException("Pinning check error: " + ex.getMessage());
+                    if (!"https".equals(url.getProtocol()) ||
+                        !url.getHost().matches("[0-9.]+") ||
+                        !endpoint.equals(url.toString())) return;
+                    conn = (javax.net.ssl.HttpsURLConnection) url.openConnection();
+                    javax.net.ssl.TrustManager[] trustManagers = new javax.net.ssl.TrustManager[] {
+                        new javax.net.ssl.X509TrustManager() {
+                            public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
+                            public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) throws java.security.cert.CertificateException {
+                                throw new java.security.cert.CertificateException("Client certificates are not accepted");
+                            }
+                            public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) throws java.security.cert.CertificateException {
+                                if (chain == null || chain.length == 0) throw new java.security.cert.CertificateException("No server certificate");
+                                try {
+                                    java.security.cert.X509Certificate leaf = chain[0];
+                                    leaf.checkValidity();
+                                    if (!leaf.getSubjectX500Principal().equals(leaf.getIssuerX500Principal())) {
+                                        throw new java.security.cert.CertificateException("Bridge certificate is not self-signed");
                                     }
+                                    leaf.verify(leaf.getPublicKey());
+                                    String expectedHex = finalPinnedFp.substring(7).replace(":", "");
+                                    byte[] expected = new byte[32];
+                                    for (int i = 0; i < expected.length; i++) {
+                                        expected[i] = (byte) Integer.parseInt(expectedHex.substring(i * 2, i * 2 + 2), 16);
+                                    }
+                                    byte[] actual = java.security.MessageDigest.getInstance("SHA-256").digest(leaf.getEncoded());
+                                    if (!java.security.MessageDigest.isEqual(expected, actual)) {
+                                        throw new java.security.cert.CertificateException("Bridge certificate fingerprint changed");
+                                    }
+                                } catch (java.security.cert.CertificateException ex) {
+                                    throw ex;
+                                } catch (Exception ex) {
+                                    throw new java.security.cert.CertificateException("Bridge certificate validation failed", ex);
                                 }
                             }
-                        };
-                        javax.net.ssl.SSLContext sc = javax.net.ssl.SSLContext.getInstance("TLS");
-                        sc.init(null, trustManagers, new java.security.SecureRandom());
-                        httpsConn.setSSLSocketFactory(sc.getSocketFactory());
-                        httpsConn.setHostnameVerifier(new javax.net.ssl.HostnameVerifier() {
-                            public boolean verify(String hostname, javax.net.ssl.SSLSession session) {
-                                return true;
-                            }
-                        });
-                    }
+                        }
+                    };
+                    javax.net.ssl.SSLContext sc = javax.net.ssl.SSLContext.getInstance("TLS");
+                    sc.init(null, trustManagers, new java.security.SecureRandom());
+                    conn.setSSLSocketFactory(sc.getSocketFactory());
+                    // Keep Android's default hostname verifier; it checks the enrolled IP SAN.
+                    conn.setInstanceFollowRedirects(false);
                     conn.setRequestMethod("POST");
                     conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-                    if (finalPairToken != null && !finalPairToken.trim().isEmpty()) {
-                        conn.setRequestProperty("Authorization", "Bearer " + finalPairToken.trim());
-                    }
+                    conn.setRequestProperty("Authorization", "Bearer " + finalPairToken.trim());
                     conn.setConnectTimeout(3000);
                     conn.setReadTimeout(3000);
                     conn.setDoOutput(true);
@@ -1760,9 +1769,10 @@ public class SokoNotificationListener extends NotificationListenerService {
 
                     int code = conn.getResponseCode();
                     Log.i(TAG, "Mirrored notification to desktop [" + code + "]: " + finalAppName + " - " + finalTitle);
-                    conn.disconnect();
                 } catch (Exception e) {
                     Log.w(TAG, "Failed sending notification to " + endpoint + ": " + e.getMessage());
+                } finally {
+                    if (conn != null) conn.disconnect();
                 }
             }
         }).start();

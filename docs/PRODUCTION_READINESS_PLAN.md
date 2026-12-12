@@ -79,6 +79,8 @@ This step is split into one-run substeps: **05a** harden and verify bridge certi
 
 Step 05d is further split because the generated APK has distinct QR enrollment, WebView and native HTTPS clients: **05d1** add the bridge fingerprint to the desktop QR, enroll the pin through an explicit native confirmation tied to the scanned host, and prevent response-driven pin replacement; **05d2** enforce the pin and hostname on WebView/WSS and native notification/download requests, without a generic SSL-error bypass; **05d3** compile the generated variants and run spoof, renewal and installed-client checks. Complete one 05d substep per run; leave 05d open until 05d3 passes. Android's WebView API documentation advises cancelling SSL errors, so 05d2 must select a trust path that does not call `SslErrorHandler.proceed()` for arbitrary recoverable errors.
 
+Step 05d2 is split into **05d2a** make the native notification sender require enrolled HTTPS, certificate validation, hostname verification and no redirect; **05d2b** implement a supported pinned WebView/WSS transport and pinned native download path without relying on `SslErrorHandler.proceed()`; **05d2c** exercise those paths with adversarial certificate/hostname/expiry tests. Complete one substep per run. Do not mark 05d2 complete before 05d2c evidence.
+
 ### 06 — Enforce secure LAN transport and credential migration (S-02)
 
 Depends on: 04–05.
@@ -251,8 +253,16 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c and 05d1 complete; Steps 05d2–05d3, 05e and 06–22 pending**.
-Next run: **Step 05d2 only — generated Android WebView and native HTTPS trust enforcement**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d or 05 complete.
+Current state: **Steps 01–02 and 04 complete; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Steps 05d2b–05d2c, 05d3, 05e and 06–22 pending**.
+Next run: **Step 05d2b only — generated Android WebView/WSS and native download trust enforcement**. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d2, 05d or 05 complete.
+
+### 2026-12-12 — Step 05d2a complete
+
+- Revalidated: the generated notification listener sent plaintext HTTP if no pin was stored, upgraded arbitrary stored addresses to HTTPS only when a pin existed, compared a fingerprint in a custom trust manager without checking validity or self-signature, and installed a hostname verifier that always returned true. This path carried an access token and notification content.
+- Changes: the listener now does nothing until native QR enrollment has stored an IPv4 host:port and strict SHA-256 fingerprint and pairing has stored a token. It constructs only `https://.../api/notify`, validates the self-signed leaf's validity and signature, compares the SHA-256 digest in constant time, retains Android's default hostname verifier for the IP SAN, and disables redirects. Failed requests disconnect the connection. No WebView or download path was changed in this substep.
+- Validation: generated `SokoNotificationListener.java` was extracted to `/tmp` and compiled with `javac -source 8 -target 8` against Android SDK 35; `bash -n scripts/build_apks.sh` and `git diff --check` passed. An installed Android runtime, valid/invalid certificate handshakes and other platform checks remain for 05d2c/05d3. No signed APK or release was produced.
+- Android [HttpsURLConnection documentation](https://developer.android.com/reference/javax/net/ssl/HttpsURLConnection) confirms that its default hostname verifier checks the requested hostname when not overridden. The WebView `proceed()` path and native DownloadManager file path remain unpinned; 05d2 and Step 05 remain open.
+- Stop: 05d2b and later steps were not started.
 
 ### 2026-12-12 — Step 05d1 complete
 
