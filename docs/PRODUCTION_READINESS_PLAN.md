@@ -267,6 +267,11 @@ Next run: **Step 05d only — generated Android Java/WebView bridge identity enr
 - Limits: the main-process bridge-alive probe still uses HTTP and is addressed in Step 15; no untrusted renderer/IPC audit was performed beyond restricting the new enrollment IPC to the Settings main frame (Step 14). Chromium caches verification results, so Settings instructs a restart after re-enrollment. Flutter and browser enrollment remain in 05c–05d; Step 05 and LAN readiness remain open.
 - Stop: 05c and later steps were not started.
 
+### 2026-12-12 — Step 05b CI correction
+
+- GitHub Actions runs for `c26886f` and `ecd3517` failed in `Run Full Integration Tests`: `tests/test_swarm_visualizer.js` imports `ConnectionManager` in Node, where the new Electron `bridgeUrl` initializer accessed `window` before checking its existence. The same unguarded check also appeared in the WebSocket error fallback.
+- Correction: guard both Electron environment checks with `typeof window !== 'undefined'`. The Node path keeps the existing WS URL; an Electron renderer still selects WSS. The failing swarm suite passed locally (36/36), the desktop production build passed, and the newer CI run was confirmed to have the same error. A fresh CI run after this correction remains to be observed.
+
 ### 2026-12-12 — Step 05a complete
 
 - Revalidated certificate engine: the old fallback could write a public key in place of a certificate, existing near-expiry or invalid pairs were silently replaced, external certificate generation used shell command strings, and permission errors were ignored. Electron still accepts any localhost certificate; Flutter/browser trust remains unverified. These client issues are reserved for 05b–05d.

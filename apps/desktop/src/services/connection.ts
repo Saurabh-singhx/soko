@@ -53,7 +53,7 @@ class ConnectionManager {
   private discoveredDevice: DiscoveredDevice | null = null;
   private discoveredDevices: DiscoveredDevice[] = [];
   private sasPin: string = '482 195';
-  private bridgeUrl: string = window.electronAPI ? 'wss://127.0.0.1:8766' : 'ws://127.0.0.1:8766';
+  private bridgeUrl: string = typeof window !== 'undefined' && window.electronAPI ? 'wss://127.0.0.1:8766' : 'ws://127.0.0.1:8766';
   private localIps: string[] = [];
   private activeClients: number = 0;
   private isBridgeConnected: boolean = false;
@@ -881,7 +881,7 @@ class ConnectionManager {
       this.ws.onerror = () => {
         this.isBridgeConnected = false;
         this.notifyBridge();
-        if (!window.electronAPI) {
+        if (typeof window === 'undefined' || !window.electronAPI) {
           if (this.bridgeUrl.includes(':8766')) {
             this.bridgeUrl = this.bridgeUrl.replace(':8766', ':8765');
           } else if (this.bridgeUrl.includes(':8765')) {
