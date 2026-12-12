@@ -4,10 +4,10 @@
 
 # Soko (そ小)
 
-### *Dynamic Island Desktop HUD & High-Speed Android Companion*
+### *Dynamic Island Desktop HUD*
 
 [![GitHub Release](https://img.shields.io/github/v/release/Saurabh-singhx/soko?include_prereleases&color=7c3aed&style=for-the-badge&logo=github)](https://github.com/Saurabh-singhx/soko/releases)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-007ACC?style=for-the-badge&logo=linux)](https://github.com/Saurabh-singhx/soko/releases)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-007ACC?style=for-the-badge&logo=linux)](https://github.com/Saurabh-singhx/soko/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=for-the-badge)](LICENSE)
 [![Build Status](https://img.shields.io/badge/Build-Passing-emerald?style=for-the-badge&logo=githubactions)](https://github.com/Saurabh-singhx/soko)
 [![Test Suites](https://img.shields.io/badge/Tests-9%20Suites%20Passing%20(100%25)-purple?style=for-the-badge&logo=vitest)](tests/README.md)
@@ -20,6 +20,8 @@
 [✨ Key Features](#-features) • [📥 Downloads](#-downloads) • [🏗️ Architecture](#-system-architecture) • [🚀 Quick Start](#-quick-start) • [🧪 Testing](#-testing) • [🛡️ Security](#-security--zero-trust) • [📖 Documentation](#-deep-dive-documentation)
 
 </div>
+
+> **Current release scope:** Desktop packages for Linux and Windows only. Android APKs and phone-to-desktop LAN pairing are temporarily excluded while the mobile certificate trust path is completed. The bridge listens on loopback only. Older releases may still contain APKs; they are not part of the current release scope.
 
 ---
 
@@ -163,15 +165,10 @@ Ready-to-use binaries are published with every release on [GitHub Releases](http
 | :--- | :--- | :--- | :--- |
 | **Linux (x64)** | `.AppImage` | [`soko-linux-x86_64.AppImage`](https://github.com/Saurabh-singhx/soko/releases/latest) | Portable, runs on any modern distro (Ubuntu, Fedora, Arch) |
 | **Linux (x64)** | `.deb` | [`soko-linux-amd64.deb`](https://github.com/Saurabh-singhx/soko/releases/latest) | Debian, Ubuntu, Linux Mint native package |
-| **Linux (x64)** | `.rpm` | [`soko-linux-x86_64.rpm`](https://github.com/Saurabh-singhx/soko/releases/latest) | Fedora, RHEL, openSUSE native package |
 | **Linux (x64)** | `.tar.gz` | [`soko-linux-x64.tar.gz`](https://github.com/Saurabh-singhx/soko/releases/latest) | Standalone unpacked binary archive |
 | **Windows (x64)** | Setup `.exe` (NSIS) | [`soko-win-setup.exe`](https://github.com/Saurabh-singhx/soko/releases/latest) | Standard Windows installer with start menu & desktop shortcuts |
 | **Windows (x64)** | Portable `.exe` | [`soko-win-x64.exe`](https://github.com/Saurabh-singhx/soko/releases/latest) | Standalone portable executable (No installer required) |
 | **Windows (x64)** | `.zip` | [`soko-win-x64.zip`](https://github.com/Saurabh-singhx/soko/releases/latest) | Unpack and launch `soko.exe` |
-| **macOS (Universal)** | `.dmg` / `.zip` | [`soko-mac.dmg`](https://github.com/Saurabh-singhx/soko/releases/latest) | Apple Silicon & Intel with Hardened Runtime & Entitlements |
-| **Android (API 26+)** | `soko-mobile.apk` | [`soko-mobile.apk`](https://github.com/Saurabh-singhx/soko/releases/latest) | Full companion with Android Notification Listener & FGS audio |
-| **Android (API 26+)** | `soko-mobile-lite.apk` | [`soko-mobile-lite.apk`](https://github.com/Saurabh-singhx/soko/releases/latest) | Lite standalone companion (Clean transfer & CLI, 0 permission warnings) |
-| **Android (API 26+)** | `soko-desktop.apk` | [`soko-desktop.apk`](https://github.com/Saurabh-singhx/soko/releases/latest) | Soko Dynamic Island HUD running as native Android tablet HUD |
 
 > [!TIP]
 > On Linux, you can launch the local desktop build directly via `./run-desktop.sh`. On Windows, use `run-desktop.bat` or `run-desktop.ps1`.
@@ -288,10 +285,7 @@ To run Soko Bridge automatically in the background as an OS service:
 ```
 
 ### 5. Connect Your Android Device
-1. Install **`soko-mobile.apk`** on your Android device (or simply open `http://<YOUR_DESKTOP_IP>:8766` in your mobile browser for the zero-install Web Companion).
-2. **Instant QR Pairing**: Click **"Pair via QR"** in the desktop Dynamic Island Connection Popover and scan the QR code with your mobile camera or companion app scanner for instant 1-tap connection.
-3. **Manual SAS PIN**: Alternatively, enter the 6-digit confirmation PIN displayed on your desktop Dynamic Island.
-4. Once paired, notifications, high-speed file transfers, desktop audio streaming, and remote CLI tools are instantly live!
+Phone-to-desktop LAN connection is temporarily unavailable in the current release. Android builds remain available for local development only; do not distribute them as production companions until the certificate trust and transport gates in [the readiness plan](docs/PRODUCTION_READINESS_PLAN.md) pass.
 
 ---
 
@@ -318,8 +312,8 @@ npm run build:desktop:all
 ```
 Generated artifacts will be placed in the `dist-desktop/` directory.
 
-### Building Android APKs
-Soko features an automated standalone Android build pipeline utilizing `aapt2`, `d8`, `zipalign`, and `apksigner` with explicitly configured release signing (see [setup](docs/RELEASE_SIGNING.md)):
+### Building Android APKs for local development
+This pipeline is outside the current release scope. It uses `aapt2`, `d8`, `zipalign`, and `apksigner` with explicitly configured signing (see [setup](docs/RELEASE_SIGNING.md)):
 
 ```bash
 npm run build:apk

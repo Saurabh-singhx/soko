@@ -332,35 +332,23 @@ it('Handles leading "v" prefix in tags safely', () => {
   assert.strictEqual(compareVersions('v1.0.3', 'v1.0.3'), 0);
 });
 
-it('Extracts multi-platform release assets properly', () => {
+it('Extracts desktop release assets properly', () => {
   const mockGhAssets = [
     { name: 'soko-linux-x86_64.AppImage', browser_download_url: 'https://cdn.example.com/appimage' },
     { name: 'soko-linux-amd64.deb', browser_download_url: 'https://cdn.example.com/deb' },
-    { name: 'soko-linux-x86_64.rpm', browser_download_url: 'https://cdn.example.com/rpm' },
     { name: 'soko-win-setup.exe', browser_download_url: 'https://cdn.example.com/exe' },
-    { name: 'soko-mac.dmg', browser_download_url: 'https://cdn.example.com/dmg' },
-    { name: 'soko-mobile.apk', browser_download_url: 'https://cdn.example.com/mobile-apk' },
-    { name: 'soko-mobile-lite.apk', browser_download_url: 'https://cdn.example.com/lite-apk' },
   ];
 
   const downloads = {};
   mockGhAssets.forEach((asset) => {
     if (asset.name.endsWith('.AppImage')) downloads.linuxAppImage = asset.browser_download_url;
     else if (asset.name.endsWith('.deb')) downloads.linuxDeb = asset.browser_download_url;
-    else if (asset.name.endsWith('.rpm')) downloads.linuxRpm = asset.browser_download_url;
     else if (asset.name.endsWith('.exe')) downloads.windowsExe = asset.browser_download_url;
-    else if (asset.name.endsWith('.dmg')) downloads.macosDmg = asset.browser_download_url;
-    else if (asset.name === 'soko-mobile.apk') downloads.androidApk = asset.browser_download_url;
-    else if (asset.name === 'soko-mobile-lite.apk') downloads.androidLiteApk = asset.browser_download_url;
   });
 
   assert.strictEqual(downloads.linuxAppImage, 'https://cdn.example.com/appimage');
   assert.strictEqual(downloads.linuxDeb, 'https://cdn.example.com/deb');
-  assert.strictEqual(downloads.linuxRpm, 'https://cdn.example.com/rpm');
   assert.strictEqual(downloads.windowsExe, 'https://cdn.example.com/exe');
-  assert.strictEqual(downloads.macosDmg, 'https://cdn.example.com/dmg');
-  assert.strictEqual(downloads.androidApk, 'https://cdn.example.com/mobile-apk');
-  assert.strictEqual(downloads.androidLiteApk, 'https://cdn.example.com/lite-apk');
 });
 
 console.log('\n[Suite 5/5] Linux Platform Hardening (GPU Flags, Window Type, Autostart & Tray)');

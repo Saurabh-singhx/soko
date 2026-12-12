@@ -34,8 +34,6 @@ const updatePayload = {
     linuxTar: `${downloadBase}/soko-linux-x64.tar.gz`,
     windowsExe: `${downloadBase}/soko-win-x64.exe`,
     windowsZip: `${downloadBase}/soko-win-x64.zip`,
-    androidApk: `${downloadBase}/soko-mobile.apk`,
-    androidLiteApk: `${downloadBase}/soko-mobile-lite.apk`,
   },
 };
 
@@ -79,7 +77,7 @@ function httpsRequest(options, data) {
 
 async function run() {
   const gistBody = {
-    description: 'Soko Auto-Update Feed (Dynamic Island HUD & Android Companion)',
+    description: 'Soko Desktop Auto-Update Feed',
     public: true,
     files: {
       'soko-version.json': {

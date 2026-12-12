@@ -253,8 +253,15 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02, 04 and 16 complete in the repository; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Step 15 startup preference substep complete; Steps 05d2b–05d2c, 05d3, 05e, 06–14, remainder of 15, and 17–22 pending**.
-Step 05d2b remains the transport dependency for Steps 06–12. Step 16 was selected independently while the Android transport decision is pending. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d2, 05d or 05 complete.
+Current state: **Steps 01–02, 04 and 16 complete in the repository; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Step 15 startup preference substep complete; Steps 05d2b–05d2c and 05d3 deferred outside the current release scope; Step 05e and Steps 06–14, remainder of 15, and 17–22 pending**.
+The owner chose a temporary **desktop-only, loopback-only release scope** on 2026-12-12. Android APKs and all phone/browser LAN pairing are excluded until transport trust passes. Step 05d2b is no longer a prerequisite for a desktop-only candidate, but it remains required before Android is reintroduced. Step 16 was selected independently while that decision was pending. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d2, 05d or 05 complete.
+
+### 2026-12-12 — Temporary Android LAN release exclusion
+
+- Release workflow builds/uploads only Linux and Windows desktop artifacts; Android signing secrets are not passed to release jobs, and publication rejects an APK if one appears among staged assets. The future Gist payload and desktop updater omit Android download links; the desktop update UI no longer offers an APK.
+- The bridge binds only `127.0.0.1`, stops advertising LAN IPs and does not start mDNS. This also suspends browser companion LAN access, which lacks a completed browser trust path. The APK generator remains for local development, and older releases may still contain APKs; those historical assets were not altered.
+- This is a release-scope reduction, not completion of Android certificate pinning. A return to Android LAN requires Steps 05d2b–05d3 and installed-client tests, followed by the applicable transport, authorization, transfer, and release gates. No release was created.
+- Validation: desktop TypeScript/Vite build passed; display/updater tests passed 26/26; the isolated bridge security suite passed 85/85 including a non-loopback connection rejection; bridge-health TLS spoof tests passed. Workflow YAML and release-scope checks passed. A packaged Linux/Windows artifact and staged release were not built in this run.
 
 ### 2026-12-12 — Step 16 dependency install gate complete
 

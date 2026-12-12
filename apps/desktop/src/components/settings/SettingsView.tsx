@@ -457,6 +457,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         {/* Device Pairing Tab */}
         {activeTab === 'pairing' && (
           <div className="settings-page flex flex-col gap-6">
+            <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+              Phone LAN pairing is temporarily unavailable in this release. The bridge accepts connections from this computer only.
+            </p>
             <div>
               <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">Bring your devices together</h2>
               <p className="text-xs text-linear-text-secondary mt-1">
@@ -884,13 +887,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                   >
                     <FolderDown size={12} className="text-linear-green" /> Send File
                   </button>
-                  <button
-                    onClick={() => connectionService.sendTestTransfer('soko-v1.0.0-release.apk')}
-                    title="Transmit companion APK package to mobile device"
-                    className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded bg-white/5 hover:bg-white/10 text-[13px] text-white border border-white/5 transition-colors"
-                  >
-                    <Smartphone size={12} className="text-linear-brand" /> Send APK
-                  </button>
                 </div>
 
                 {/* Active Transfer Progress Banner */}
@@ -1317,13 +1313,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                   className="linear-button-primary px-4 py-2 flex items-center gap-2 text-xs"
                 >
                   <FileUp size={14} /> Choose File from Desktop
-                </button>
-                <button
-                  onClick={() => connectionService.sendTestTransfer('soko-v1.0.0-release.apk')}
-                  className="linear-button-secondary px-3 py-2 flex items-center gap-1.5 text-xs"
-                  title="Transmit production companion APK to phone"
-                >
-                  <Smartphone size={13} /> Send Companion APK
                 </button>
               </div>
             </div>
@@ -1900,14 +1889,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                             className="linear-button-secondary px-3 py-1.5 text-xs flex items-center gap-1.5"
                           >
                             <ExternalLink size={12} /> Release Notes
-                          </button>
-                        )}
-                        {updateInfo.downloads?.androidApk && (
-                          <button
-                            onClick={() => autoUpdateService.openUrl(updateInfo.downloads!.androidApk!)}
-                            className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-linear-text-secondary hover:text-white border border-white/10 text-xs flex items-center gap-1.5"
-                          >
-                            <Smartphone size={12} /> Download Mobile APK
                           </button>
                         )}
                       </div>

@@ -325,6 +325,9 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
 
       {/* Scrollable Body Container */}
       <div className="flex-1 overflow-y-auto pr-0.5 space-y-2.5 custom-scrollbar">
+        <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
+          Phone LAN pairing is temporarily unavailable. Soko currently listens on this computer only.
+        </p>
         <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileSelect} />
         {activeView === 'connection' ? <>
         {/* Main Connection State Card */}

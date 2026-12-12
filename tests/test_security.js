@@ -21,6 +21,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const net = require('net');
 const { spawn } = require('child_process');
 
 const TEST_PORT = 8798;
@@ -287,6 +288,15 @@ function startTestBridge() {
   });
 }
 
+function canConnect(host, port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port, timeout: 1000 });
+    socket.once('connect', () => { socket.destroy(); resolve(true); });
+    socket.once('error', () => resolve(false));
+    socket.once('timeout', () => { socket.destroy(); resolve(false); });
+  });
+}
+
 async function runSecurityTests() {
   console.log('================================================================');
   console.log(' SOKO ZERO-TRUST SECURITY & AUTOMATED FORGETTING TEST SUITE');
@@ -298,6 +308,11 @@ async function runSecurityTests() {
     console.log('[Setup] Starting isolated Soko Bridge instance...');
     await startTestBridge();
     console.log('  ✓ Test bridge process online on port ' + TEST_PORT);
+    const lanIp = Object.values(os.networkInterfaces()).flat().find((entry) =>
+      entry && entry.family === 'IPv4' && !entry.internal)?.address;
+    if (lanIp) {
+      assert(!(await canConnect(lanIp, TEST_PORT)), 'Bridge refuses connections to a non-loopback interface');
+    }
 
     // ============================================================================
     // SUITE 1: UNAUTHENTICATED REMOTE HTTP ACCESS BLOCKED (ZERO-TRUST)

@@ -9,8 +9,6 @@ export interface UpdatePlatformDownloads {
   linuxTar?: string;
   windowsExe?: string;
   windowsZip?: string;
-  androidApk?: string;
-  androidLiteApk?: string;
 }
 
 export interface UpdateInfo {
@@ -99,7 +97,14 @@ class AutoUpdateService {
           releaseUrl = data.releaseUrl || releaseUrl;
           releaseTag = data.releaseTag || `v${latestVersion}`;
           releaseDate = data.releaseDate || releaseDate;
-          downloads = data.downloads || {};
+          const feedDownloads = data.downloads || {};
+          downloads = {
+            linuxAppImage: feedDownloads.linuxAppImage,
+            linuxDeb: feedDownloads.linuxDeb,
+            linuxTar: feedDownloads.linuxTar,
+            windowsExe: feedDownloads.windowsExe,
+            windowsZip: feedDownloads.windowsZip,
+          };
         }
       } catch (e) {
         console.warn('[AutoUpdate] Could not fetch Gist feed:', e);
@@ -134,8 +139,6 @@ class AutoUpdateService {
                 else if (name.endsWith('.tar.gz')) downloads.linuxTar = url;
                 else if (name.endsWith('.exe')) downloads.windowsExe = url;
                 else if (name.endsWith('.zip')) downloads.windowsZip = url;
-                else if (name === 'soko-mobile.apk') downloads.androidApk = url;
-                else if (name === 'soko-mobile-lite.apk') downloads.androidLiteApk = url;
               });
             }
           }

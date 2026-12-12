@@ -1,6 +1,6 @@
 # Soko Android Packages (APKs)
 
-Android packages for Soko can be downloaded directly from [GitHub Releases](https://github.com/Saurabh-singhx/soko/releases) or generated locally using the automated build script.
+Android APKs are outside the current release scope while LAN certificate trust and transport are unfinished. Historical releases may contain APKs; the current release workflow does not build, upload, or advertise them. The build script remains available for local development and testing only.
 
 | Package | Package Name | Application Label | Description |
 | :--- | :--- | :--- | :--- |

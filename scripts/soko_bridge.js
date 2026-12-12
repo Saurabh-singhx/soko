@@ -152,9 +152,9 @@ try {
 
 let PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 8766;
 
-// Find local IP addresses for easy mobile pairing
+// LAN pairing is outside the current release scope. Do not advertise interfaces.
 function getLocalIps() {
-  return resolveNetworkInterfaces().candidateIps;
+  return [];
 }
 
 let lastNetworkIps = getLocalIps().join(',');
@@ -6907,58 +6907,28 @@ const masterServer = net.createServer((socket) => {
 function startServer(portToTry) {
   corsHardener.setPort(portToTry);
   masterServer.once('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-      console.warn(`[Bridge] Port ${portToTry} is in use. Trying port ${portToTry + 1}...`);
-      PORT = portToTry + 1;
-      startServer(PORT);
-    } else {
-      console.error('[Bridge] Server error:', err);
-    }
+    console.error('[Bridge] Server error:', err);
+    process.exit(1);
   });
 
-  masterServer.listen(portToTry, '0.0.0.0', () => {
+  masterServer.listen(portToTry, '127.0.0.1', () => {
     PORT = portToTry;
     corsHardener.setPort(PORT);
-    const ips = getLocalIps();
     console.log('================================================================');
-    console.log(` Soko Universal Connection Bridge running on port ${PORT} (TLS/HTTPS & WSS Active)`);
+    console.log(` Soko Universal Connection Bridge running on port ${PORT} (loopback only)`);
     console.log(` TLS Certificate SHA-256 Fingerprint: ${tlsEngine.getFingerprint()}`);
     console.log('----------------------------------------------------------------');
-    console.log(' Secure Mobile Companion Web App URLs (Wi-Fi or Hotspot):');
-    ips.forEach((ip) => {
-      console.log(`   ► https://${ip}:${PORT} (Encrypted)`);
-      console.log(`   ► http://${ip}:${PORT}`);
-    });
+    console.log(' Local desktop URLs:');
     console.log(`   ► https://127.0.0.1:${PORT} (Local PC testing)`);
     console.log(`   ► http://127.0.0.1:${PORT}`);
     console.log('----------------------------------------------------------------');
-    console.log(` WebSocket Conduit: wss://0.0.0.0:${PORT} & ws://0.0.0.0:${PORT}`);
+    console.log(` WebSocket Conduit: wss://127.0.0.1:${PORT} & ws://127.0.0.1:${PORT}`);
     console.log(' REST Endpoints:    POST /api/notify | POST /api/cli | POST /api/transfer');
     console.log(' File Endpoints:    POST /api/transfer/cancel | POST /api/transfer/retry | POST /api/upload');
     console.log(' Auth Endpoints:    POST /api/auth/refresh | POST /api/auth/revoke-all');
-    console.log(' Discovery:         mDNS / Bonjour _soko._tcp.local & GET /api/discovery');
+    console.log(' Discovery:         loopback only; LAN advertisement disabled');
     console.log(' Zero-Trust:        30-day token TTL, Rate Limiting & OS Trust Store active');
     console.log('================================================================');
-
-    // Start mDNS / Bonjour Zeroconf Advertiser (_soko._tcp.local)
-    try {
-      if (mdnsAdvertiser) {
-        mdnsAdvertiser.stop();
-      }
-      mdnsAdvertiser = new MdnsAdvertiser({
-        port: PORT,
-        name: `Soko (${os.hostname()})`,
-        version: appVersion,
-        tls: true,
-        certFingerprint: tlsEngine.getFingerprint(),
-        ips: ips,
-      });
-      mdnsAdvertiser.start().catch((err) => {
-        console.warn(`[mDNS] Advertiser start warning: ${err.message}`);
-      });
-    } catch (e) {
-      console.warn(`[mDNS] Discovery init error: ${e.message}`);
-    }
 
     // Auto-discover and safely supervise soko-music-connector sidecar if available
     ensureMusicConnectorDaemon();
