@@ -259,7 +259,7 @@ The owner chose a temporary **desktop-only, loopback-only release scope** on 202
 ### 2026-12-13 — Step 17 release scope failure fixtures, candidate
 
 - Extracted the desktop-only release asset guard into `scripts/ci/check_desktop_release_scope.sh` so the release job and CI exercise the same check. It rejects a missing or empty asset directory and any APK path, including nested or case-varied names.
-- Disposable fixture tests cover accepted desktop assets and rejected missing, empty, nested APK, and APK symlink cases. No release workflow was dispatched and no assets were published. CI evidence is pending; this verifies only the current desktop scope guard, not the Step 19 completeness or provenance gates.
+- Disposable fixture tests cover accepted desktop assets and rejected missing, empty, nested APK, and APK symlink cases. [PR #14 CI run 49131450935](https://github.com/Saurabh-singhx/soko/actions/runs/49131450935) passed the fixtures, test suites, security suite, and desktop build on implementation commit `c84e3f1`; the PR policy checks also passed. No release workflow was dispatched and no assets were published. This verifies only the current desktop scope guard, not the Step 19 completeness or provenance gates.
 
 ### 2026-12-13 — Step 17 PR policy gates, candidate
 
