@@ -7,6 +7,7 @@ const valid = [
   { title: 'docs: establish agent workflow', branch: 'docs/agent-workflow', author: 'saurabh' },
   { title: 'fix(ui)!: remove unsafe behavior', branch: 'fix/unsafe-behavior', author: 'saurabh' },
   { title: 'build(deps-dev): bump vite', branch: 'dependabot/npm_and_yarn/vite-8', author: 'dependabot[bot]' },
+  { title: 'fix: repair tray icon', branch: 'my-work', author: 'external-user', headRepository: 'external-user/soko', baseRepository: 'Saurabh-singhx/soko' },
 ];
 for (const input of valid) assert.deepEqual(validatePrMetadata(input), [], input.title);
 
@@ -17,6 +18,9 @@ const invalid = [
   { title: 'fix: valid', branch: 'invalid branch', author: 'saurabh' },
   { title: 'fix: valid', branch: 'fix/topic;echo-bad', author: 'saurabh' },
   { title: 'fix: valid', branch: 'dependabot/fake', author: 'external-user' },
+  { title: 'fix: valid', branch: 'my-work', author: 'external-user', headRepository: 'Saurabh-singhx/soko', baseRepository: 'Saurabh-singhx/soko' },
+  { title: 'fix: valid', branch: 'my-work', author: 'external-user', headRepository: '', baseRepository: 'Saurabh-singhx/soko' },
+  { title: 'update code', branch: 'my-work', author: 'external-user', headRepository: 'external-user/soko', baseRepository: 'Saurabh-singhx/soko' },
 ];
 for (const input of invalid) assert.ok(validatePrMetadata(input).length > 0, JSON.stringify(input));
 
@@ -34,4 +38,10 @@ assert.equal(rejected.status, 1);
 assert.match(rejected.stderr, /::error::PR branch/);
 assert.ok(!rejected.stderr.includes('echo-bad'), 'untrusted branch text must not enter workflow logs');
 
-console.log('PASS: PR metadata accepts expected titles/branches and rejects malformed or forged inputs');
+const forkAccepted = spawnSync(process.execPath, [script], {
+  env: { ...process.env, PR_TITLE: 'fix: repair tray icon', PR_BRANCH: 'my-work', PR_AUTHOR: 'external-user', PR_HEAD_REPOSITORY: 'external-user/soko', PR_BASE_REPOSITORY: 'Saurabh-singhx/soko' },
+  encoding: 'utf8',
+});
+assert.equal(forkAccepted.status, 0, forkAccepted.stderr);
+
+console.log('PASS: PR metadata accepts fork branches while rejecting malformed titles and forged internal branches');
