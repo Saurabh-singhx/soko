@@ -56,7 +56,7 @@ GitHub always grants Metadata read. Do not grant Administration, Secrets, Workfl
 4. Once identity isolation works, decide whether to add a required independent GitHub approval. A reviewer bot's comment is useful evidence but does not automatically satisfy a human review requirement, and an author cannot approve their own PR.
 5. Record the active App IDs, permission matrix, token location, setup owner, and denial-test evidence in a private operations record. Do not commit keys, tokens, or local credential paths.
 
-Until the credential rollout is complete, use agents in plan/read-only mode for issue drafting, review, and test planning. Use the owner's existing CLI identity only for actions the owner has explicitly requested in the active session, with the usual PR and CI checks.
+Until the credential rollout is complete, use agents in plan/read-only mode for issue drafting, review, and test planning. The `merge-operator` agent declares no shell command tool. Its frontmatter is still a workflow control, not a hard security boundary: the CLI may expose shared platform tools or credentials. Use the owner's existing CLI identity only for actions the owner has explicitly requested in the active session, with the usual PR and CI checks.
 
 ## Using `agy`
 
