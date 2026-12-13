@@ -16,6 +16,14 @@ The owner can start with a plain report: what they saw, what they expected, and 
 
 Keep one readiness step or coherent substep per PR unless the owner sets a different scope. Every handoff names the issue or plan step, branch, PR, head SHA, changed surface, tests and CI links, review findings, visual result (`passed`, `pending`, or `not required`), residual risk, and next action. A changed head SHA invalidates old review and test evidence until rechecked.
 
+## Contributions from forks
+
+An external contributor's PR enters at the review/test stage; the issue writer and PR author must check for the existing PR before creating duplicate work. Treat the fork's code, workflow edits, issue text, and PR metadata as untrusted. The current `pull_request` CI and policy workflows use read-only repository permissions and no publishing secrets. Do not change them to `pull_request_target` to test fork code, pass secrets to fork jobs, or run fork code on a persistent runner with sensitive access.
+
+The repository currently requires maintainer approval before workflows run for first-time contributors (`first_time_contributors` setting). Inspect the proposed diff before approving that **workflow run**; this approval is not a code-review approval. If a required check is waiting for workflow approval, record it as waiting, not failed or passed. Once runs start, review exact-head CI and any edits to workflows or install scripts before merge.
+
+Let the contributor own their fork branch. The PR author should comment with a requested change instead of pushing to that branch. If maintainer edits are explicitly enabled and needed, inspect the fork's workflow and secret implications first; do not assume upstream write permission extends safely to the fork. The branch-name convention currently applies to all PRs, including forks; a separate CI change is needed before arbitrary fork branch names can pass without weakening internal branch naming.
+
 ## Roles and intended authority
 
 | Agent | Agent file | Skill | Target GitHub capability |
@@ -56,4 +64,4 @@ Run `agy agents` in the repository to see the available roles. Start a read-only
 
 The existing open PRs are independent of this agent-team setup. Inspect their live status before acting; do not infer merge authorization from this document.
 
-GitHub references: [installation token scope](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app), [personal-repository branch protection limits](https://docs.github.com/en/rest/branches/branch-protection), and [required PR reviews](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/approving-a-pull-request-with-required-reviews).
+GitHub references: [installation token scope](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app), [personal-repository branch protection limits](https://docs.github.com/en/rest/branches/branch-protection), [required PR reviews](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/approving-a-pull-request-with-required-reviews), [fork workflow permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository), and [maintainer edits to fork branches](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/allowing-changes-to-a-pull-request-branch-created-from-a-fork).
