@@ -32,6 +32,16 @@ These are **target capabilities**, not active grants. Agent Markdown, skills, an
 
 ## Credential and enforcement rollout
 
+For this personal repository, use three private GitHub App registrations as identities for an eventual isolated broker. Install each on **only** `Saurabh-singhx/soko`; disable webhooks until there is a webhook receiver. Suggested profiles (names may need to change if already taken):
+
+| App | Repository permissions | Purpose |
+| --- | --- | --- |
+| Soko Work | Contents read/write, Pull requests read/write, Issues read/write | Issue intake and topic-branch/PR operations through the broker |
+| Soko Review | Contents read, Pull requests read/write | Independent review comments under a distinct identity |
+| Soko Merge | Contents read/write, Pull requests read/write, Actions read | Merge operations through the broker after gate verification |
+
+GitHub always grants Metadata read. Do not grant Administration, Secrets, Workflows, or release permissions. Store App private keys outside the repository in owner-controlled storage; agents receive only a narrowly scoped operation, never an App private key. App IDs and installation IDs may be recorded in the private operations record, but private keys and installation tokens must not be committed or pasted into issues, PRs, prompts, or CI logs. No App has been registered by this repository change.
+
 1. Create repository-scoped GitHub App identity or identities for the write roles. Use short-lived installation tokens with only the permission needed for that invocation. Keep App private keys and tokens outside the repository and agent prompts. No role needs Administration, Secrets, release publication, or signing credentials for ordinary work. GitHub App registration and installation are one-time owner actions through GitHub settings.
 2. Run roles in separate containers, OS accounts, or remote agent environments with only their intended token and worktree mounted. Remove access to the owner's `gh` keyring, SSH agent, personal Git config, signing files, and broad environment variables. Merely setting `GH_CONFIG_DIR` is not a complete boundary if the same process can read the owner's home directory.
 3. Add an endpoint/branch-aware broker for PR-author and merge operations, or move the repository to an organization that can restrict protected-branch actors. Test each identity with an allowed operation and a denied operation. Specifically verify the issue role cannot push or merge, the review/test roles cannot push, and the PR role cannot merge to `master` even when a PR is otherwise mergeable. Test the merge identity only against a disposable PR with all gates satisfied; never test by publishing a release. If a denied operation succeeds, the authority split is incomplete.
