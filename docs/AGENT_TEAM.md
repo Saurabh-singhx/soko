@@ -44,9 +44,9 @@ For this personal repository, use three private GitHub App registrations as iden
 
 | App | Repository permissions | Purpose |
 | --- | --- | --- |
-| Soko Work | Contents read/write, Pull requests read/write, Issues read/write | Issue intake and topic-branch/PR operations through the broker |
-| Soko Review | Contents read, Pull requests read/write | Independent review comments under a distinct identity |
-| Soko Merge | Contents read/write, Pull requests read/write, Actions read | Merge operations through the broker after gate verification |
+| Soko Work | Contents read/write; Pull requests read/write; Issues read/write; Actions read; Checks read | Issue intake and topic-branch/PR operations through the broker |
+| Soko Review | Contents read; Pull requests read/write; Actions read; Checks read | Independent review comments under a distinct identity |
+| Soko Merge | Contents read/write; Pull requests read/write; Actions read; Checks read | Merge operations through the broker after gate verification |
 
 GitHub always grants Metadata read. Do not grant Administration, Secrets, Workflows, or release permissions. Store App private keys outside the repository in owner-controlled storage; agents receive only a narrowly scoped operation, never an App private key. App IDs and installation IDs may be recorded in the private operations record, but private keys and installation tokens must not be committed or pasted into issues, PRs, prompts, or CI logs. No App has been registered by this repository change.
 
@@ -64,4 +64,4 @@ Run `agy agents` in the repository to see the available roles. Start a read-only
 
 The existing open PRs are independent of this agent-team setup. Inspect their live status before acting; do not infer merge authorization from this document.
 
-GitHub references: [installation token scope](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app), [personal-repository branch protection limits](https://docs.github.com/en/rest/branches/branch-protection), [required PR reviews](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/approving-a-pull-request-with-required-reviews), [fork workflow permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository), and [maintainer edits to fork branches](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/allowing-changes-to-a-pull-request-branch-created-from-a-fork).
+GitHub references: [App endpoint permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps), [installation token scope](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app), [personal-repository branch protection limits](https://docs.github.com/en/rest/branches/branch-protection), [required PR reviews](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/approving-a-pull-request-with-required-reviews), [fork workflow permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository), and [maintainer edits to fork branches](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/allowing-changes-to-a-pull-request-branch-created-from-a-fork).
