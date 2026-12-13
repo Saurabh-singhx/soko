@@ -256,6 +256,12 @@ Done when: all release criteria have evidence and independent-review findings ar
 Current state: **Steps 01–02, 04 and 16 complete in the repository; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Step 15 startup preference substep complete; Steps 05d2b–05d2c and 05d3 deferred outside the current release scope; Step 05e and Steps 06–14, remainder of 15, and 17–22 pending**.
 The owner chose a temporary **desktop-only, loopback-only release scope** on 2026-12-12. Android APKs and all phone/browser LAN pairing are excluded until transport trust passes. Step 05d2b is no longer a prerequisite for a desktop-only candidate, but it remains required before Android is reintroduced. Step 16 was selected independently while that decision was pending. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d2, 05d or 05 complete.
 
+### 2026-12-13 — Step 17 PR policy gates, candidate
+
+- Added a read-only `pull_request` workflow for stable PR title and branch checks plus workflow lint. The metadata validator accepts conventional titles and typed branch names, with a branch-name exception only for the actual Dependabot account. GitHub event strings enter through environment variables, not shell interpolation. The workflow uses no publishing secrets.
+- `actionlint` is pinned to official release 1.7.12 with the published Linux archive SHA-256 checked before execution. It lints all workflow files on every PR so the check can be required without path-filter skips. External ShellCheck integration is disabled until its version and baseline findings are reviewed.
+- Local validation: `node tests/test_pr_metadata.js` passed, current workflows passed `actionlint -shellcheck=`, and a disposable malformed YAML fixture failed as expected. GitHub PR CI and required-check repository settings remain to be verified. This does not close Step 17 or authorize a release.
+
 ### 2026-12-12 — Temporary Android LAN release exclusion
 
 - Release workflow builds/uploads only Linux and Windows desktop artifacts; Android signing secrets are not passed to release jobs, and publication rejects an APK if one appears among staged assets. The future Gist payload and desktop updater omit Android download links; the desktop update UI no longer offers an APK.
