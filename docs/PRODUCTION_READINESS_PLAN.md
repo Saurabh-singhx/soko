@@ -260,7 +260,7 @@ The owner chose a temporary **desktop-only, loopback-only release scope** on 202
 
 - Added a read-only `pull_request` workflow for stable PR title and branch checks plus workflow lint. The metadata validator accepts conventional titles and typed branch names, with a branch-name exception only for the actual Dependabot account. GitHub event strings enter through environment variables, not shell interpolation. The workflow uses no publishing secrets.
 - `actionlint` is pinned to official release 1.7.12 with the published Linux archive SHA-256 checked before execution. It lints all workflow files on every PR so the check can be required without path-filter skips. External ShellCheck integration is disabled until its version and baseline findings are reviewed.
-- Local validation: `node tests/test_pr_metadata.js` passed, current workflows passed `actionlint -shellcheck=`, and a disposable malformed YAML fixture failed as expected. GitHub PR CI and required-check repository settings remain to be verified. This does not close Step 17 or authorize a release.
+- Local validation: `node tests/test_pr_metadata.js` passed, current workflows passed `actionlint -shellcheck=`, and a disposable malformed YAML fixture failed as expected. PR #13 passed `PR metadata`, `Workflow lint`, and the existing CI check on commit `bf2bd44a09abc0f3cf930c8fee14358ab9acd06a`. Required-check repository settings remain to be verified. This does not close Step 17 or authorize a release.
 
 ### 2026-12-12 — Temporary Android LAN release exclusion
 
