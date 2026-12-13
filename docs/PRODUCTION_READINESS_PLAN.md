@@ -260,7 +260,13 @@ The owner chose a temporary **desktop-only, loopback-only release scope** on 202
 
 - The root `AGENTS.md` now gives CLI agents the supported release boundary, repository map, focused PR process, CI failure triage, review and test expectations, documentation rules, and a dated readiness snapshot. `.github/PULL_REQUEST_TEMPLATE.md` captures scope, evidence, risk, and follow-up for reviewers.
 - At drafting time, `master` was `e7d9b5e` with a passing [CI run 49002534048](https://github.com/Saurabh-singhx/soko/actions/runs/49002534048); Dependabot PRs #2–#11 were open. Agents must refresh this live state. No readiness implementation step was closed by this documentation change.
-- Next workflow improvements for Step 17: validate workflow edits with pinned `actionlint`, add a narrow PR title/branch convention check if it helps review, exercise failing release gates, and verify required checks/protected releases in GitHub settings. Keep the single-owner review process explicit; do not copy organization-specific auto-approval, Slack, or merge-queue machinery from other projects.
+- Step 17 follow-up: exercise failing release gates and verify protected release settings. The PR title/branch check, pinned `actionlint`, and required checks on `master` were added in PR #13. Keep the single-owner review process explicit; do not copy organization-specific auto-approval, Slack, or merge-queue machinery from other projects.
+
+### 2026-12-13 — Step 17 PR policy gates, candidate
+
+- Added a read-only `pull_request` workflow for stable PR title and branch checks plus workflow lint. The metadata validator accepts conventional titles and typed branch names, with a branch-name exception only for the actual Dependabot account. GitHub event strings enter through environment variables, not shell interpolation. The workflow uses no publishing secrets.
+- `actionlint` is pinned to official release 1.7.12 with the published Linux archive SHA-256 checked before execution. It lints all workflow files on every PR so the check can be required without path-filter skips. External ShellCheck integration is disabled until its version and baseline findings are reviewed.
+- Local validation: `node tests/test_pr_metadata.js` passed, current workflows passed `actionlint -shellcheck=`, and a disposable malformed YAML fixture failed as expected. PR #13 merged as `bccc4bec7842767181ce2840b1635a5db1345472`; [master CI run 49130885902](https://github.com/Saurabh-singhx/soko/actions/runs/49130885902) passed. The `master` protection rule requires all three checks from GitHub Actions, requires an up-to-date branch, and enforces checks for admins. This does not close Step 17 or authorize a release.
 
 ### 2026-12-12 — Temporary Android LAN release exclusion
 
