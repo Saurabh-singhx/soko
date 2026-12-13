@@ -4,11 +4,11 @@ Created: 2026-12-08. Source: `audits/production_readiness.md` (2026-11-17).
 
 ## Execution contract
 
-- The initial run created the plan only. Current execution status is recorded in Progress and handoff below.
-- Each subsequent run works on **exactly one numbered step**, including its implementation, relevant tests, and progress entry. Stop after that step; never automatically start the next.
-- Start with the next pending step whose prerequisites are complete. Revalidate its finding against current code before editing. If already resolved, record evidence and stop that run.
-- If a step is too large, divide it into named substeps in this document before implementing; execute only one substep per run. Do not expand into adjacent fixes.
-- If blocked, record the exact dependency and leave the step blocked. Do not silently skip to another step in the same run. A later run may select an independent step with a recorded reason.
+- The initial run created the plan only. Current execution status is recorded in Progress and handoff below. See the root `AGENTS.md` for the GitHub and PR workflow.
+- By default, complete one numbered step or coherent substep per PR, with implementation, relevant tests, and a progress entry. The owner later authorized broader continuation; when requested, continue through eligible steps with reviewable checkpoints rather than treating the original one-step-per-run limit as permanent.
+- Start with a pending step whose prerequisites are complete. Revalidate its finding against current code before editing. If already resolved, record evidence rather than repeating a fix.
+- If a step is too large, divide it into named substeps here before implementation. Keep each PR focused; do not mix unrelated fixes.
+- If blocked, record the exact dependency. An independent step may be selected when the reason is recorded; never mark blocked work complete.
 - Use `agy` for bounded simple tasks such as approved-file inventories, documentation checks, and focused test summaries. Give it an explicit scope and inspect its output. Keep security design, key handling, and acceptance decisions with the primary agent. Do not give it secrets. The user authorized this audit to be sent to agy's configured model for Step 01; that inventory succeeded. Automatic approval review rejected expanding that payload to repository source/workflows/tests, which were inspected locally instead.
 - Preserve unrelated changes. Use temporary trust stores, upload directories, and isolated ports for tests; inspect test setup before running suites that may touch host services.
 - Completion requires observed acceptance evidence. A passing static assertion alone does not prove a network security control. Record unavailable platform checks as pending, not passed.
@@ -17,13 +17,13 @@ Created: 2026-12-08. Source: `audits/production_readiness.md` (2026-11-17).
 
 ## Current evidence and uncertainty
 
-The working tree was clean before this plan. `audits` links to ignored `extra_audits`; this plan lives under `docs` so it can be versioned. Spot checks still find tracked signing material, query-token authentication, a process-wide replay counter, the custom WebSocket server, `csp: null`, and workflow `npm install` commands. No application, tests, release build, or dependency scan was run during planning. The original audit is historical evidence: runtime claims and all other findings remain to be revalidated.
+This section records the **planning-day snapshot**, not current implementation status. The working tree was clean before this plan. `audits` links to ignored `extra_audits`; this plan lives under `docs` so it can be versioned. Initial spot checks found tracked signing material, query-token authentication, a process-wide replay counter, the custom WebSocket server, `csp: null`, and workflow `npm install` commands. No application, tests, release build, or dependency scan was run during planning. Later progress entries and current code supersede these observations.
 
-Electron is the desktop package entry point, but Tauri configuration and dependencies remain. Actual distribution scope, Android signing continuity, existing client trust behavior, and supported platforms need evidence in Step 01.
+Electron was the desktop package entry point; Tauri configuration and dependencies also existed. Step 01 established the configured target matrix. The owner later narrowed the **current** release scope to Linux/Windows desktop on loopback; see Progress and handoff.
 
 ## Ordered steps
 
-Steps 01–02 and 04 are complete; Step 03 recovery remains in progress; Steps 05–22 are pending. Dependencies are cumulative in the default sequence; explicit dependencies identify especially important boundaries. See [the initial baseline](PRODUCTION_READINESS_BASELINE.md) before relying on historical audit claims: WebSocket buffering/masking and macOS release configuration have changed. Later progress entries record changes since that baseline.
+The status of each step is in Progress and handoff below. Dependencies are cumulative in the default sequence; explicit dependencies identify especially important boundaries. See [the initial baseline](PRODUCTION_READINESS_BASELINE.md) before relying on historical audit claims: WebSocket buffering/masking and macOS release configuration have changed. Later progress entries record changes since that baseline.
 
 ### 01 — Establish the current baseline and release scope
 
@@ -75,11 +75,11 @@ Scope: `packages/security/src/tlsEngine.js`, fingerprint helpers, pairing flows,
 
 Done when: all supported client types reject an untrusted bridge and can enroll the legitimate bridge. Transport rollout must wait for compatible clients.
 
-This step is split into one-run substeps: **05a** harden and verify bridge certificate generation, loading, permissions, SANs, persistence and expiry behavior; **05b** enroll and verify the bridge identity in Electron; **05c** revalidate Flutter native bridge networking and its applicability to shipped clients; **05d** implement authenticated enrollment and pin validation in the generated Android Java/WebView APK client; **05e** resolve browser companion trust/enrollment and run cross-client spoof, renewal and re-enrollment tests. Complete only one substep per run. No Step 06 transport enforcement until all supported clients pass 05e.
+This step is split into focused substeps: **05a** harden and verify bridge certificate generation, loading, permissions, SANs, persistence and expiry behavior; **05b** enroll and verify the bridge identity in Electron; **05c** revalidate Flutter native bridge networking and its applicability to shipped clients; **05d** implement authenticated enrollment and pin validation in the generated Android Java/WebView APK client; **05e** resolve browser companion trust/enrollment and run cross-client spoof, renewal and re-enrollment tests. Keep each substep reviewable. No LAN transport enforcement until every supported LAN client passes the relevant trust checks.
 
-Step 05d is further split because the generated APK has distinct QR enrollment, WebView and native HTTPS clients: **05d1** add the bridge fingerprint to the desktop QR, enroll the pin through an explicit native confirmation tied to the scanned host, and prevent response-driven pin replacement; **05d2** enforce the pin and hostname on WebView/WSS and native notification/download requests, without a generic SSL-error bypass; **05d3** compile the generated variants and run spoof, renewal and installed-client checks. Complete one 05d substep per run; leave 05d open until 05d3 passes. Android's WebView API documentation advises cancelling SSL errors, so 05d2 must select a trust path that does not call `SslErrorHandler.proceed()` for arbitrary recoverable errors.
+Step 05d is further split because the generated APK has distinct QR enrollment, WebView and native HTTPS clients: **05d1** add the bridge fingerprint to the desktop QR, enroll the pin through an explicit native confirmation tied to the scanned host, and prevent response-driven pin replacement; **05d2** enforce the pin and hostname on WebView/WSS and native notification/download requests, without a generic SSL-error bypass; **05d3** compile the generated variants and run spoof, renewal and installed-client checks. Leave 05d open until 05d3 passes. Android's WebView API documentation advises cancelling SSL errors, so 05d2 must select a trust path that does not call `SslErrorHandler.proceed()` for arbitrary recoverable errors.
 
-Step 05d2 is split into **05d2a** make the native notification sender require enrolled HTTPS, certificate validation, hostname verification and no redirect; **05d2b** implement a supported pinned WebView/WSS transport and pinned native download path without relying on `SslErrorHandler.proceed()`; **05d2c** exercise those paths with adversarial certificate/hostname/expiry tests. Complete one substep per run. Do not mark 05d2 complete before 05d2c evidence.
+Step 05d2 is split into **05d2a** make the native notification sender require enrolled HTTPS, certificate validation, hostname verification and no redirect; **05d2b** implement a supported pinned WebView/WSS transport and pinned native download path without relying on `SslErrorHandler.proceed()`; **05d2c** exercise those paths with adversarial certificate/hostname/expiry tests. Do not mark 05d2 complete before 05d2c evidence.
 
 ### 06 — Enforce secure LAN transport and credential migration (S-02)
 
@@ -253,8 +253,14 @@ Done when: all release criteria have evidence and independent-review findings ar
 
 ## Progress and handoff
 
-Current state: **Steps 01–02, 04 and 16 complete in the repository; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Step 15 startup preference substep complete; Steps 05d2b–05d2c and 05d3 deferred outside the current release scope; Step 05e and Steps 06–14, remainder of 15, and 17–22 pending**.
+Current state: **Steps 01–02, 04 and 16 complete in the repository; Step 03a–03b complete; Step 03c installation migration pending; Steps 05a–05c, 05d1 and 05d2a complete; Step 15 startup preference and existing-listener health substeps complete; Steps 05d2b–05d2c and 05d3 deferred outside the current release scope; Step 05e and Steps 06–14, remainder of 15, and 17–22 pending**.
 The owner chose a temporary **desktop-only, loopback-only release scope** on 2026-12-12. Android APKs and all phone/browser LAN pairing are excluded until transport trust passes. Step 05d2b is no longer a prerequisite for a desktop-only candidate, but it remains required before Android is reintroduced. Step 16 was selected independently while that decision was pending. Step 03c is owner-deferred; Step 03d writable Git cleanup is complete but GitHub-managed PR ref cleanup remains an external support follow-up. Do not mark Step 03, 05d2, 05d or 05 complete.
+
+### 2026-12-13 — Agent and GitHub workflow handoff
+
+- The root `AGENTS.md` now gives CLI agents the supported release boundary, repository map, focused PR process, CI failure triage, review and test expectations, documentation rules, and a dated readiness snapshot. `.github/PULL_REQUEST_TEMPLATE.md` captures scope, evidence, risk, and follow-up for reviewers.
+- At drafting time, `master` was `e7d9b5e` with a passing [CI run 49002534048](https://github.com/Saurabh-singhx/soko/actions/runs/49002534048); Dependabot PRs #2–#11 were open. Agents must refresh this live state. No readiness implementation step was closed by this documentation change.
+- Next workflow improvements for Step 17: validate workflow edits with pinned `actionlint`, add a narrow PR title/branch convention check if it helps review, exercise failing release gates, and verify required checks/protected releases in GitHub settings. Keep the single-owner review process explicit; do not copy organization-specific auto-approval, Slack, or merge-queue machinery from other projects.
 
 ### 2026-12-12 — Temporary Android LAN release exclusion
 
