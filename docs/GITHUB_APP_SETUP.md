@@ -18,7 +18,7 @@ GitHub includes Metadata read automatically. Remove any additional permissions. 
 
 ## 2. Generate and store private keys locally
 
-For each App, open its settings → **Private keys** → **Generate a private key**. Move each downloaded `.pem` to an owner-controlled directory outside this repository, for example `~/.config/soko/github-apps/`. Use different keys and filenames for work, review, and merge. Set the directory to mode `0700` and each key to `0600`. Do not paste private keys or installation tokens into chat, issues, PRs, or logs.
+For each App, open [Developer settings → GitHub Apps](https://github.com/settings/apps) → **Edit** next to the App → **Credentials** → **Key pairs** → **New key**. GitHub downloads a `.pem` file. Move each downloaded file to an owner-controlled directory outside this repository, for example `~/.config/soko/github-apps/`. Use different keys and filenames for work, review, and merge. Set the directory to mode `0700` and each key to `0600`. Do not paste private keys or installation tokens into chat, issues, PRs, or logs.
 
 Create a JSON file such as `~/.config/soko/github-apps/config.json` with mode `0600`:
 
