@@ -1,0 +1,8 @@
+---
+name: pr-handoff
+description: Open and maintain a focused Soko pull request with exact-head CI evidence and reviewer handoff.
+---
+
+# PR handoff
+
+Start from the assigned issue or acceptance condition and inspect the full diff, `git status`, changed generated files, and `git diff --check`. Check for an existing contributor PR; do not duplicate it or push to its fork branch by default. Use one owner-pushed Soko topic branch and conventional title for repository-authored work. After OS socket denial checks pass, open a draft PR through the isolated PR-author broker socket with scope, behavior change, tests, risks, release impact, and pending checks. The broker cannot push, edit, or mark a PR ready yet: hand those actions and exact-head CI links to the owner. Never claim a local inspection is a platform runtime test. Do not self-review, merge, or invoke release publication.
