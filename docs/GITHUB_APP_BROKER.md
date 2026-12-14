@@ -1,0 +1,93 @@
+# Local GitHub App broker
+
+The broker accepts a small set of GitHub operations over four Unix sockets. It keeps App private keys and installation tokens in the owner process. A role account sees only its own socket. The broker is **not active** merely because this code is merged; the OS accounts, socket groups, and separate `agy` homes must be set up first.
+
+| Socket role | App | Allowed operation |
+| --- | --- | --- |
+| `issue-writer` | Work | `issue.create` |
+| `pr-author` | Work | `pr.create` (draft PR from an existing Soko topic branch) |
+| `pr-reviewer` | Review | `review.submit` (`COMMENT` or `REQUEST_CHANGES` at the exact head) |
+| `merge-operator` | Merge | `pr.merge` only when explicitly enabled and an owner approval file and live gates pass |
+
+Every socket also accepts `broker.capabilities`, which returns its role and currently enabled operations without contacting GitHub. A role name in the request body never changes the socket's role. Tokens are minted for `soko` and the permission subset needed for each call. The broker returns only GitHub resource IDs/URLs, never a token. It does not expose arbitrary HTTP, Git push, workflow, release, or admin operations. The PR author cannot push a branch through this first version; the owner must push a topic branch before the PR author creates a draft PR.
+
+## Required isolation
+
+Run the broker as the owner's non-root account. Create four **different OS users and groups** for the mutating roles. Give each role account membership in only its matching group, a separate home and worktree, and no access to the owner's home, SSH agent, `gh` credentials, signing files, or App keys. Run `agy` under those accounts; running all `agy` roles as the owner would bypass the socket boundary. The broker owner belongs to all four groups so it can assign each socket its role group.
+
+On a Linux host with `sudo`, a system administrator can create the groups and accounts (adapt names to existing local accounts):
+
+```bash
+sudo groupadd soko-issue
+sudo groupadd soko-author
+sudo groupadd soko-review
+sudo groupadd soko-merge
+sudo useradd -m -s /bin/bash -g soko-issue soko-issue
+sudo useradd -m -s /bin/bash -g soko-author soko-author
+sudo useradd -m -s /bin/bash -g soko-review soko-review
+sudo useradd -m -s /bin/bash -g soko-merge soko-merge
+sudo usermod -aG soko-issue,soko-author,soko-review,soko-merge saurabh
+```
+
+Start a new login session for `saurabh` after the group change. Check that `id -G` includes all four group IDs. Record their numeric IDs with `getent group soko-issue soko-author soko-review soko-merge`. The role accounts must not share these groups or the owner's primary group.
+
+Create the socket directory outside the repository. Its mode must be `0711` so roles can reach their own group-owned socket but cannot list the directory:
+
+```bash
+mkdir -p /tmp/soko-github-broker-1000
+chmod 711 /tmp/soko-github-broker-1000
+```
+
+The directory must be owned by the broker account. The `1000` suffix is the owner's UID on this host; use a different path if it changes. A permanent deployment may use a systemd-managed runtime directory with the same ownership and mode.
+
+Add this `broker` object to the existing private `~/.config/soko/github-apps/config.json` (keep file mode `0600`; replace the group IDs with the numeric results from `getent`):
+
+```json
+"broker": {
+  "socketDir": "/tmp/soko-github-broker-1000",
+  "roleGids": {
+    "issue-writer": 1111,
+    "pr-author": 1112,
+    "pr-reviewer": 1113,
+    "merge-operator": 1114
+  },
+  "mergeEnabled": false
+}
+```
+
+Start the broker in a trusted owner session:
+
+```bash
+SOKO_GITHUB_APPS_CONFIG="$HOME/.config/soko/github-apps/config.json" npm run broker:github-apps
+```
+
+Do not launch `agy` under the owner account once using the scoped roles. Give each role only its matching socket path. Test with `broker.capabilities` from each account; for example:
+
+```bash
+sudo -u soko-issue curl --silent --show-error --unix-socket /tmp/soko-github-broker-1000/issue-writer.sock -H 'Content-Type: application/json' -d '{"operation":"broker.capabilities","data":{}}' http://localhost/v1/execute
+```
+
+That request should return `issue-writer` and `issue.create`. The same command aimed at `merge-operator.sock` must fail with a Unix socket permission error. A request for `pr.merge` sent to `issue-writer.sock` must return `operation denied for role`. These checks make no GitHub mutation. Repeat the own-socket success and other-socket denial for every role. If another role's socket is reachable, stop the rollout and fix the OS group boundary.
+
+For regular role requests, save the JSON request in that role's isolated worktree and run `SOKO_GITHUB_BROKER_SOCKET=/tmp/soko-github-broker-1000/issue-writer.sock node scripts/github-apps/client.cjs REQUEST.json` under the role account. The client has no App key or token and cannot choose a different role through the request body. `agy` may call this client only from the matching role account, after the socket denial checks pass.
+
+## Merge gate
+
+The merge socket exists but lists no operations while `mergeEnabled` is `false`. Enabling it requires a separate private directory with mode `0700`, configured as `approvalDir`, and a per-PR file named `pr-N.json` with mode `0600` owned by the broker account. The owner creates that file only after recording exact-head review, test, and visual results. Example:
+
+```json
+{
+  "number": 19,
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "review": "passed",
+  "tests": "passed",
+  "visual": "passed",
+  "expiresAt": "2026-12-13T18:00:00Z"
+}
+```
+
+The approval expires within 24 hours. At merge time, the broker checks the owner file, the live PR head and base, GitHub's mergeable state, and all three required check runs at that SHA. It sends the exact SHA to GitHub's merge endpoint, which rejects a changed head. A changed head needs a fresh approval file and fresh evidence. No release action is implemented.
+
+This broker does not claim a human reviewer automatically exists: the owner is currently the sole human tester. The owner must decide whether `visual` is `passed` or `not-required` for each change. The Review App can report findings but cannot submit an `APPROVE` review through this broker.
+
+GitHub API references: [installation token scope](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app), [PR merge SHA guard](https://docs.github.com/en/rest/pulls/pulls), [check runs](https://docs.github.com/en/rest/checks/runs), [reviews](https://docs.github.com/en/rest/pulls/reviews).
