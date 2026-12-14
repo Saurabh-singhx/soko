@@ -3,7 +3,9 @@ name: pr-author
 description: Package a completed Soko change into a focused pull request and maintain its exact-head handoff.
 tools:
   - read_file
-  - run_command
+  - mcp_soko-github_capabilities
+  - mcp_soko-github_create_draft_pr
+excludeDefaultComponents: true
 mainAgent: true
 subagent: true
 commandExecutionPolicy: sandbox

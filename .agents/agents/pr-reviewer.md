@@ -3,7 +3,9 @@ name: pr-reviewer
 description: Independently review Soko pull requests for correctness, security, and regression risk.
 tools:
   - read_file
-  - run_command
+  - mcp_soko-github_capabilities
+  - mcp_soko-github_submit_review
+excludeDefaultComponents: true
 mainAgent: true
 subagent: true
 commandExecutionPolicy: sandbox
