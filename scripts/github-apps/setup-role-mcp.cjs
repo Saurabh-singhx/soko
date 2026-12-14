@@ -22,6 +22,31 @@ function configFor(role, repo, socketPath) {
   } } };
 }
 
+function ensureRoleConfig(configPath, role, repo, socketPath) {
+  const configDir = path.dirname(configPath);
+  const geminiDir = path.dirname(configDir);
+  for (const dir of [geminiDir, configDir]) {
+    try { if (fs.lstatSync(dir).isSymbolicLink()) fail('role MCP directory must not be a symlink'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+  for (const dir of [geminiDir, configDir]) {
+    const stat = fs.lstatSync(dir);
+    if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid()) fail('role MCP directory must be owned by the role and not be a symlink');
+    fs.chmodSync(dir, 0o700);
+  }
+  let present = false;
+  try { fs.lstatSync(configPath); present = true; }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (present) {
+    if (fs.lstatSync(configPath).isSymbolicLink()) fail('MCP configuration must not be a symlink');
+    validateMcpConfig(JSON.parse(fs.readFileSync(configPath, 'utf8')), role, socketPath, repo);
+    return 'existing';
+  }
+  fs.writeFileSync(configPath, `${JSON.stringify(configFor(role, repo, socketPath), null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  return 'created';
+}
+
 function main() {
   if (process.argv.length !== 3) fail('usage: node setup-role-mcp.cjs ROLE');
   const role = process.argv[2];
@@ -36,21 +61,8 @@ function main() {
   const socketDir = fs.lstatSync(path.dirname(socketPath));
   if (stat.isSymbolicLink() || !stat.isSocket() || (stat.mode & 0o777) !== 0o660 || stat.gid !== process.getgid() || stat.uid === process.getuid() || !socketDir.isDirectory() || socketDir.isSymbolicLink() || (socketDir.mode & 0o777) !== 0o711 || socketDir.uid !== stat.uid) fail('matching broker-owned socket and directory are required');
   const configPath = path.join(home, '.gemini/config/mcp_config.json');
-  fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
-  let present = false;
-  try { fs.lstatSync(configPath); present = true; }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (present) {
-    if (fs.lstatSync(configPath).isSymbolicLink()) fail('MCP configuration must not be a symlink');
-    const existing = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    validateMcpConfig(existing, role, socketPath, repo);
-    process.stdout.write('Matching role MCP configuration already exists\n');
-    return;
-  }
-  const config = configFor(role, repo, socketPath);
-  fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-  fs.chmodSync(configPath, 0o600);
-  process.stdout.write(`Configured ${SERVER_NAME} for ${role}\n`);
+  const status = ensureRoleConfig(configPath, role, repo, socketPath);
+  process.stdout.write(status === 'existing' ? 'Matching role MCP configuration already exists\n' : `Configured ${SERVER_NAME} for ${role}\n`);
 }
 
 if (require.main === module) {
@@ -58,4 +70,4 @@ if (require.main === module) {
   catch (error) { process.stderr.write(`Soko role MCP setup failed: ${error.message}\n`); process.exitCode = 1; }
 }
 
-module.exports = { configFor };
+module.exports = { configFor, ensureRoleConfig };

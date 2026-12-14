@@ -8,6 +8,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { ROLES, SERVER_NAME } = require('./role-mcp.cjs');
 
 function fail(message) { throw new Error(message); }
+function pathPresent(file) { try { fs.lstatSync(file); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } }
 
 function settingsFor(role, home, execute) {
   const selected = ROLES[role];
@@ -37,9 +38,21 @@ function validateMcpConfig(config, role, socketPath, repo) {
   if (server.disabled === true || server.command !== '/usr/bin/node' || !Array.isArray(server.args) || server.args.length !== 2 || server.args[0] !== path.join(repo, 'scripts/github-apps/role-mcp.cjs') || server.args[1] !== role || server.env?.SOKO_GITHUB_BROKER_SOCKET !== socketPath) fail('MCP server configuration does not match this role');
   if (Object.keys(server.env || {}).some(key => key !== 'SOKO_GITHUB_BROKER_SOCKET')) fail('MCP server has unexpected environment variables');
   const expectedTools = ['capabilities', ROLES[role].tool].sort();
-  if (!Array.isArray(server.enabledTools) || server.enabledTools.slice().sort().join(',') !== expectedTools.join(',') || expectedTools.some(name => server.tools?.[name]?.eager !== true)) fail('MCP server must expose only eager tools for this role');
+  if (!Array.isArray(server.enabledTools) || server.enabledTools.length !== expectedTools.length || server.enabledTools.slice().sort().join(',') !== expectedTools.join(',') || expectedTools.some(name => server.tools?.[name]?.eager !== true)) fail('MCP server must expose only eager tools for this role');
   if (!server.tools || Array.isArray(server.tools) || typeof server.tools !== 'object' || Object.keys(server.tools).sort().join(',') !== expectedTools.join(',') || Object.values(server.tools).some(tool => !tool || Array.isArray(tool) || typeof tool !== 'object' || Object.keys(tool).join(',') !== 'eager' || tool.eager !== true)) fail('MCP server has unexpected tool options');
   if (Object.keys(server).some(key => !['command', 'args', 'env', 'enabledTools', 'tools'].includes(key))) fail('MCP server has unexpected options');
+}
+
+function validateLocalConfigPaths(home, repo) {
+  const configPath = path.join(home, '.gemini/config/mcp_config.json');
+  if (fs.lstatSync(configPath).isSymbolicLink()) fail('role MCP configuration must not be a symlink');
+  for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/mcp_config.json', '.gemini/settings.json', '.gemini/config/mcp_config.json', '.gemini/config/settings.json']) {
+    if (pathPresent(path.join(repo, relative))) fail(`project configuration is not allowed for a broker role: ${relative}`);
+  }
+  for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/settings.json', '.gemini/config/settings.json']) {
+    if (pathPresent(path.join(home, relative))) fail(`user configuration is not allowed for a broker role: ${relative}`);
+  }
+  return configPath;
 }
 
 function main() {
@@ -64,9 +77,8 @@ function main() {
     LANG: process.env.LANG || 'C.UTF-8',
     SOKO_GITHUB_BROKER_SOCKET: socketPath,
   };
-  const configPath = path.join(home, '.gemini/config/mcp_config.json');
+  const configPath = validateLocalConfigPaths(home, repo);
   validateMcpConfig(JSON.parse(fs.readFileSync(configPath, 'utf8')), role, socketPath, repo);
-  for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/mcp_config.json', '.gemini/settings.json']) if (fs.existsSync(path.join(repo, relative))) fail(`project configuration is not allowed for a broker role: ${relative}`);
   const pluginList = JSON.parse(execFileSync('/usr/local/bin/agy', ['plugin', 'list', '--json'], { cwd: repo, env, encoding: 'utf8', timeout: 15000 }));
   if (!Array.isArray(pluginList) || pluginList.length !== 0) fail('broker role must have no installed plugins');
   const promptStat = fs.statSync(promptPath);
@@ -90,4 +102,4 @@ if (require.main === module) {
   catch (error) { process.stderr.write(`Soko role run failed: ${error.message}\n`); process.exitCode = 1; }
 }
 
-module.exports = { settingsFor, validateMcpConfig };
+module.exports = { settingsFor, validateMcpConfig, validateLocalConfigPaths };

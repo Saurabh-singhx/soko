@@ -1,11 +1,14 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { Readable, Writable } = require('node:stream');
 const { test } = require('node:test');
 const { validateArguments, toolList, handleMessage, serve } = require('../scripts/github-apps/role-mcp.cjs');
-const { settingsFor, validateMcpConfig } = require('../scripts/github-apps/run-role.cjs');
-const { configFor } = require('../scripts/github-apps/setup-role-mcp.cjs');
+const { settingsFor, validateMcpConfig, validateLocalConfigPaths } = require('../scripts/github-apps/run-role.cjs');
+const { configFor, ensureRoleConfig } = require('../scripts/github-apps/setup-role-mcp.cjs');
 
 const sha = 'a'.repeat(40);
 
@@ -81,10 +84,52 @@ test('role launcher refuses extra or mismatched MCP servers', () => {
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': entry, other: {} } }, 'issue-writer', socket, repo), /only/);
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, args: [`${repo}/scripts/github-apps/role-mcp.cjs`, 'pr-author'] } } }, 'issue-writer', socket, repo), /does not match/);
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, enabledTools: ['create_issue'] } } }, 'issue-writer', socket, repo), /only eager/);
+  assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, enabledTools: ['capabilities,create_issue'] } } }, 'issue-writer', socket, repo), /only eager/);
   assert.throws(() => validateMcpConfig({ ...config, extra: true }, 'issue-writer', socket, repo), /top-level/);
   assert.throws(() => validateMcpConfig([], 'issue-writer', socket, repo), /top-level/);
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, tools: { ...entry.tools, other: { eager: true } } } } }, 'issue-writer', socket, repo), /unexpected tool options/);
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, tools: { ...entry.tools, capabilities: { eager: true, extra: true } } } } }, 'issue-writer', socket, repo), /unexpected tool options/);
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, disabled: true } } }, 'issue-writer', socket, repo), /does not match/);
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, env: { ...entry.env, OTHER: 'x' } } } }, 'issue-writer', socket, repo), /unexpected environment/);
+});
+
+test('role setup creates private config and refuses existing overrides or symlinks', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'soko-role-mcp-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const repo = path.join(home, 'soko');
+  fs.mkdirSync(repo);
+  const socket = '/tmp/soko-github-broker-1000/issue-writer.sock';
+  const configPath = path.join(home, '.gemini/config/mcp_config.json');
+  assert.equal(ensureRoleConfig(configPath, 'issue-writer', repo, socket), 'created');
+  assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.dirname(configPath)).mode & 0o777, 0o700);
+  assert.equal(ensureRoleConfig(configPath, 'issue-writer', repo, socket), 'existing');
+  fs.writeFileSync(configPath, '{}');
+  assert.throws(() => ensureRoleConfig(configPath, 'issue-writer', repo, socket), /top-level/);
+  fs.unlinkSync(configPath);
+  fs.symlinkSync(path.join(home, 'missing'), configPath);
+  assert.throws(() => ensureRoleConfig(configPath, 'issue-writer', repo, socket), /symlink/);
+});
+
+test('role launcher rejects project and user config overrides and symlinked MCP config', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'soko-role-paths-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const repo = path.join(home, 'soko');
+  fs.mkdirSync(repo);
+  const socket = '/tmp/soko-github-broker-1000/issue-writer.sock';
+  const configPath = path.join(home, '.gemini/config/mcp_config.json');
+  ensureRoleConfig(configPath, 'issue-writer', repo, socket);
+  assert.equal(validateLocalConfigPaths(home, repo), configPath);
+  fs.mkdirSync(path.join(repo, '.gemini/config'), { recursive: true });
+  const projectConfig = path.join(repo, '.gemini/config/settings.json');
+  fs.writeFileSync(projectConfig, '{}');
+  assert.throws(() => validateLocalConfigPaths(home, repo), /project configuration/);
+  fs.unlinkSync(projectConfig);
+  const userConfig = path.join(home, '.gemini/settings.json');
+  fs.writeFileSync(userConfig, '{}');
+  assert.throws(() => validateLocalConfigPaths(home, repo), /user configuration/);
+  fs.unlinkSync(userConfig);
+  fs.unlinkSync(configPath);
+  fs.symlinkSync(path.join(home, 'missing'), configPath);
+  assert.throws(() => validateLocalConfigPaths(home, repo), /symlink/);
 });
