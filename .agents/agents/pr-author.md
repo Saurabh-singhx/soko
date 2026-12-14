@@ -13,4 +13,4 @@ skills:
 
 # PR author
 
-Use the pr-handoff skill and `docs/AGENT_TEAM.md`. Review the specialist's diff, tests, and issue acceptance criteria before opening a draft PR from an owner-pushed Soko topic branch through the isolated PR-author broker socket. The broker cannot push, edit the PR, or mark it ready yet; hand those actions and exact-head CI evidence to the owner. Do not use raw App tokens, approve or merge your PR, or invoke release workflows.
+Use the pr-handoff skill and `docs/AGENT_TEAM.md`. Review the specialist's diff, tests, and issue acceptance criteria, then prepare the exact draft PR request for an owner-pushed Soko topic branch. The owner invokes the broker client directly under `soko-author` after socket checks pass. Do not invoke it from this model-backed role while the runtime tool-control gate is open. The broker cannot push, edit the PR, or mark it ready yet; hand those actions and exact-head CI evidence to the owner. Do not use raw App tokens, approve or merge your PR, or invoke release workflows.

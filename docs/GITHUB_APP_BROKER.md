@@ -75,7 +75,7 @@ sudo -u soko-issue curl --silent --show-error --unix-socket /tmp/soko-github-bro
 
 That request should return `issue-writer` and `issue.create`. The same command aimed at `merge-operator.sock` must fail with a Unix socket permission error. A request for `pr.merge` sent to `issue-writer.sock` must return `operation denied for role`. These checks make no GitHub mutation. Repeat the own-socket success and other-socket denial for every role. If another role's socket is reachable, stop the rollout and fix the OS group boundary.
 
-For regular role requests, save the JSON request in that role's isolated worktree and run `SOKO_GITHUB_BROKER_SOCKET=/tmp/soko-github-broker-1000/issue-writer.sock node scripts/github-apps/client.cjs REQUEST.json` under the role account. The client has no App key or token and cannot choose a different role through the request body. `agy` may call this client only from the matching role account, after the socket denial checks pass.
+For an owner-authorized role request, prepare the exact JSON outside the role account and run `SOKO_GITHUB_BROKER_SOCKET=/tmp/soko-github-broker-1000/issue-writer.sock node scripts/github-apps/client.cjs REQUEST.json` directly under the matching role account. The client has no App key or token and cannot choose a different role through the request body. Keep model-backed `agy` work read-only or interactively reviewed; do not let it invoke this client for unattended mutations until the [runtime tool-control gate](AGENT_TEAM.md#agy-runtime-tool-audit-2026-12-14) is resolved. Socket denial checks must pass before any role request.
 
 ## Merge gate
 

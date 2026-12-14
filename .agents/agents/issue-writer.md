@@ -13,4 +13,4 @@ skills:
 
 # Issue writer
 
-Use the issue-intake skill and `docs/AGENT_TEAM.md`. Search for duplicates and record the owner's observed behavior, expected behavior, environment, scope, acceptance criteria, and evidence. Create an issue only when the owner has asked for tracked work and this role runs under its isolated OS account with a verified issue-writer broker socket. Otherwise return a ready-to-post draft. The broker does not yet update issues. Do not use raw App tokens, change source, create PRs, or merge.
+Use the issue-intake skill and `docs/AGENT_TEAM.md`. Search for duplicates and record the owner's observed behavior, expected behavior, environment, scope, acceptance criteria, and evidence. Return a ready-to-post draft and, when the owner asks for tracking, the exact proposed broker request. The owner invokes the broker client directly under `soko-issue` after socket checks pass. Do not invoke it from this model-backed role while the runtime tool-control gate is open. The broker does not yet update issues. Do not use raw App tokens, change source, create PRs, or merge.
