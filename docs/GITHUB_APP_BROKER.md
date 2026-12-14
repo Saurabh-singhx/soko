@@ -2,6 +2,12 @@
 
 The broker accepts a small set of GitHub operations over four Unix sockets. It keeps App private keys and installation tokens in the owner process. A role account sees only its own socket. The broker is **not active** merely because this code is merged; the OS accounts, socket groups, and separate `agy` homes must be set up first.
 
+## Owner host status (2026-12-14)
+
+The owner host has four dedicated role accounts and role-owned public-repository clones. Own-socket capability checks passed; all 12 cross-role socket attempts and private-config reads were denied. Each role also lacked direct `gh` authentication and an accessible SSH key agent. The issue, author, and reviewer accounts discover the 11 project agents and report no MCP servers. The merge account is intentionally signed out and `mergeEnabled` is `false`. Model-backed role capability smoke tests remain pending; no public issue, PR, review, or merge was created as a test fixture.
+
+The broker runs as an enabled user systemd service named `soko-github-broker.service`. Its local unit file is outside the repository under the owner's systemd user configuration. The service passed a restart check and recreated the four `0660` group-owned sockets. Check it with `systemctl --user is-active soko-github-broker.service`. The private operations record holds setup and denial-test evidence without storing keys or tokens in the repository.
+
 | Socket role | App | Allowed operation |
 | --- | --- | --- |
 | `issue-writer` | Work | `issue.create` |
