@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { ROLES, SERVER_NAME } = require('./role-mcp.cjs');
+const { validateMcpConfig } = require('./run-role.cjs');
+
+function fail(message) { throw new Error(message); }
+
+function configFor(role, repo, socketPath) {
+  const selected = ROLES[role];
+  if (!selected) fail('unsupported role');
+  const tools = { capabilities: { eager: true }, [selected.tool]: { eager: true } };
+  return { mcpServers: { [SERVER_NAME]: {
+    command: '/usr/bin/node',
+    args: [path.join(repo, 'scripts/github-apps/role-mcp.cjs'), role],
+    env: { SOKO_GITHUB_BROKER_SOCKET: socketPath },
+    enabledTools: Object.keys(tools),
+    tools,
+  } } };
+}
+
+function main() {
+  if (process.argv.length !== 3) fail('usage: node setup-role-mcp.cjs ROLE');
+  const role = process.argv[2];
+  const selected = ROLES[role];
+  if (!selected || process.getuid() === 0 || os.userInfo().username !== selected.user) fail('run under the matching non-root role account');
+  const home = os.homedir();
+  const repo = path.join(home, 'soko');
+  if (fs.realpathSync(process.cwd()) !== fs.realpathSync(repo)) fail('run from the role-owned Soko clone');
+  const socketPath = process.env.SOKO_GITHUB_BROKER_SOCKET;
+  if (!socketPath || path.basename(socketPath) !== `${role}.sock`) fail('matching broker socket path is required');
+  const stat = fs.statSync(socketPath);
+  if (!stat.isSocket() || (stat.mode & 0o777) !== 0o660 || stat.gid !== process.getgid()) fail('matching group-owned broker socket is required');
+  const configPath = path.join(home, '.gemini/config/mcp_config.json');
+  let existing = {};
+  if (fs.existsSync(configPath)) {
+    if (fs.lstatSync(configPath).isSymbolicLink()) fail('MCP configuration must not be a symlink');
+    const raw = fs.readFileSync(configPath, 'utf8').trim();
+    if (raw) existing = JSON.parse(raw);
+  }
+  if (Object.keys(existing).length && (Object.keys(existing).length !== 1 || !existing.mcpServers || Object.keys(existing.mcpServers).length)) {
+    validateMcpConfig(existing, role, socketPath, repo);
+    process.stdout.write('Matching role MCP configuration already exists\n');
+    return;
+  }
+  const config = configFor(role, repo, socketPath);
+  fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  fs.chmodSync(configPath, 0o600);
+  process.stdout.write(`Configured ${SERVER_NAME} for ${role}\n`);
+}
+
+if (require.main === module) {
+  try { main(); }
+  catch (error) { process.stderr.write(`Soko role MCP setup failed: ${error.message}\n`); process.exitCode = 1; }
+}
+
+module.exports = { configFor };
