@@ -104,6 +104,12 @@ test('role setup creates private config and refuses existing overrides or symlin
   assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
   assert.equal(fs.statSync(path.dirname(configPath)).mode & 0o777, 0o700);
   assert.equal(ensureRoleConfig(configPath, 'issue-writer', repo, socket), 'existing');
+  fs.writeFileSync(configPath, '');
+  assert.equal(ensureRoleConfig(configPath, 'issue-writer', repo, socket), 'created');
+  assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
+  assert.doesNotThrow(() => validateMcpConfig(JSON.parse(fs.readFileSync(configPath, 'utf8')), 'issue-writer', socket, repo));
+  fs.writeFileSync(configPath, ' ');
+  assert.throws(() => ensureRoleConfig(configPath, 'issue-writer', repo, socket), /Unexpected end of JSON input/);
   fs.writeFileSync(configPath, '{}');
   assert.throws(() => ensureRoleConfig(configPath, 'issue-writer', repo, socket), /top-level/);
   fs.unlinkSync(configPath);
