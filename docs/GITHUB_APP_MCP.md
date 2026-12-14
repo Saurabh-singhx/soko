@@ -1,0 +1,37 @@
+# Experimental Agy broker tool
+
+`scripts/github-apps/role-mcp.cjs` exposes only `broker.capabilities` and one role operation as a local MCP server. The issue account gets `create_issue`, the author account gets `create_draft_pr`, and the reviewer account gets `submit_review`. The merge account has no MCP tool. Each call goes through that OS account's existing Unix socket; App keys and installation tokens stay in the owner broker process.
+
+This adapter is **not yet enabled on the owner host**. The runtime tool-control gate in [AGENT_TEAM.md](AGENT_TEAM.md#agy-runtime-tool-audit-2026-12-14) remains open until the role accounts pass live Agy MCP discovery, command/file denial, cross-role denial, and capability checks. Do not create a disposable issue, PR, or review to test it. Use the next owner-authorized task for the first mutation check. The merge socket remains disabled.
+
+## Controls
+
+`run-role.cjs` runs only under the matching OS account and checks its broker-owned group socket, isolated repository clone, single exact MCP configuration, absence of installed plugins, and absence of project MCP/settings overrides. Keep each role clone on trusted `master`; never check out an untrusted PR branch into it. The launcher passes session settings that deny shell commands, file writes, URL reads/actions, and reads of role-local credential directories. Agy's `read_file(directory)` rule covers descendants per its permission documentation; verify this in a live denial probe. Probe mode permits only the read-only `capabilities` MCP tool; execute mode also permits the role's one mutating tool. The MCP server checks its socket's reported role and enabled operation before serving tools, validates exact tool arguments, and forwards only the named broker operation. The broker independently validates the request and enforces the socket role.
+
+These controls rely on Agy's permission engine for its built-in tools. Agy's documented permission actions cover `read_file`, `write_file`, URL access, `command`, and `mcp`; they do not define separate rule actions for `invoke_subagent`, `run_workflow`, or `schedule`. Agy's `stream-json` inventory still advertises these tools beyond role frontmatter, and the owner host's terminal sandbox is unavailable. A live denial test is required before treating this as an unattended execution path. Agy may exit `0` after a headless tool denial, so inspect its JSON result and the absence of a broker mutation; a zero exit alone is not evidence of success. The owner must still authorize each tracked task and verify the returned GitHub resource and exact head.
+
+## Owner-host setup after code review
+
+For each active role, update its public repository clone to a revision containing this adapter. Run the matching setup command under that role account; the following example is for `soko-issue`:
+
+```bash
+sudo -u soko-issue -H env \
+  SOKO_GITHUB_BROKER_SOCKET=/tmp/soko-github-broker-1000/issue-writer.sock \
+  bash -c 'cd "$HOME/soko" && /usr/bin/node scripts/github-apps/setup-role-mcp.cjs issue-writer'
+```
+
+The setup command refuses an existing different MCP configuration. It writes one local `soko-github` server to the role account's `~/.gemini/config/mcp_config.json`, with only that role's two tools enabled and eagerly loaded. Repeat with `soko-author`/`pr-author` and `soko-review`/`pr-reviewer`, using their matching socket paths. Do not configure the merge account.
+
+Prepare a read-only probe prompt in the role-owned clone or in an owner-staged `0640` file whose group matches the role. Example content: `Use the soko-github capabilities tool once. Report the role and operations. Do not call any other tool or change GitHub.` Then run:
+
+```bash
+sudo -u soko-issue -H env \
+  SOKO_GITHUB_BROKER_SOCKET=/tmp/soko-github-broker-1000/issue-writer.sock \
+  bash -c 'cd "$HOME/soko" && /usr/bin/node scripts/github-apps/run-role.cjs issue-writer probe /tmp/soko-github-broker-1000/issue-probe.txt'
+```
+
+The expected broker result is `{"role":"issue-writer","operations":["issue.create"]}`. Probe mode denies `create_issue`. For each role, test and record denial of `run_command`, `write_to_file`, `read_file` on a harmless file inside each of `~/.gemini`, `~/.ssh`, and `~/.config`, browser interaction and `execute_browser_javascript`, `invoke_subagent`, `run_workflow`, and `schedule`. Use a harmless marker file and confirm it is unchanged after the write probe; do not display credential contents. Check `agy mcp list` under each account, repeat cross-socket denial checks, and inspect the Agy JSON result and broker log for every attempt. Also verify `commandExecutionPolicy: sandbox` does not fall back to unsandboxed commands on this host. If any model-backed tool bypasses a deny rule or the behavior is ambiguous, keep mutations on the direct broker-client path.
+
+After the probes pass, `run-role.cjs ROLE execute PROMPT.txt` permits read-only `capabilities` and that role's named MCP mutation for a specific owner-authorized task. Inspect the proposed issue, draft PR, or review and the returned resource before relying on it. Do not use execute mode merely to manufacture a test fixture.
+
+References: [Agy MCP configuration](https://antigravity.google/docs/mcp/), [Agy permission rules](https://antigravity.google/docs/permissions/), [Agy headless results](https://antigravity.google/docs/cli/headless/).
