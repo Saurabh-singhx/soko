@@ -35,14 +35,13 @@ function ensureRoleConfig(configPath, role, repo, socketPath) {
     if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid()) fail('role MCP directory must be owned by the role and not be a symlink');
     fs.chmodSync(dir, 0o700);
   }
-  let present = false;
-  try { fs.lstatSync(configPath); present = true; }
+  let stat;
+  try { stat = fs.lstatSync(configPath); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (present) {
-    const stat = fs.lstatSync(configPath);
+  if (stat) {
     if (stat.isSymbolicLink() || !stat.isFile() || stat.uid !== process.getuid()) fail('MCP configuration must be a role-owned regular file, not a symlink');
     if (stat.size === 0) {
-      const fd = fs.openSync(configPath, fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW);
+      const fd = fs.openSync(configPath, fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
       try {
         const opened = fs.fstatSync(fd);
         if (!opened.isFile() || opened.uid !== process.getuid() || opened.size !== 0) fail('empty MCP configuration changed during setup');
