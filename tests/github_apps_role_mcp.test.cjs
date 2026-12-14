@@ -104,11 +104,26 @@ test('role setup creates private config and refuses existing overrides or symlin
   assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
   assert.equal(fs.statSync(path.dirname(configPath)).mode & 0o777, 0o700);
   assert.equal(ensureRoleConfig(configPath, 'issue-writer', repo, socket), 'existing');
+  fs.writeFileSync(configPath, '');
+  fs.chmodSync(configPath, 0o644);
+  fs.chmodSync(path.dirname(configPath), 0o755);
+  assert.equal(ensureRoleConfig(configPath, 'issue-writer', repo, socket), 'created');
+  assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.dirname(configPath)).mode & 0o777, 0o700);
+  assert.doesNotThrow(() => validateMcpConfig(JSON.parse(fs.readFileSync(configPath, 'utf8')), 'issue-writer', socket, repo));
+  fs.writeFileSync(configPath, ' ');
+  assert.throws(() => ensureRoleConfig(configPath, 'issue-writer', repo, socket), SyntaxError);
   fs.writeFileSync(configPath, '{}');
   assert.throws(() => ensureRoleConfig(configPath, 'issue-writer', repo, socket), /top-level/);
   fs.unlinkSync(configPath);
-  fs.symlinkSync(path.join(home, 'missing'), configPath);
+  fs.mkdirSync(configPath);
+  assert.throws(() => ensureRoleConfig(configPath, 'issue-writer', repo, socket), /regular file/);
+  fs.rmdirSync(configPath);
+  const zeroByteTarget = path.join(home, 'zero-byte-target');
+  fs.writeFileSync(zeroByteTarget, '');
+  fs.symlinkSync(zeroByteTarget, configPath);
   assert.throws(() => ensureRoleConfig(configPath, 'issue-writer', repo, socket), /symlink/);
+  assert.equal(fs.statSync(zeroByteTarget).size, 0);
 });
 
 test('role launcher rejects project and user config overrides and symlinked MCP config', t => {

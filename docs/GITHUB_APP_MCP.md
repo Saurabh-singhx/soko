@@ -20,7 +20,7 @@ sudo -u soko-issue -H env \
   bash -c 'cd "$HOME/soko" && /usr/bin/node scripts/github-apps/setup-role-mcp.cjs issue-writer'
 ```
 
-The setup command refuses an existing different MCP configuration. It writes one local `soko-github` server to the role account's `~/.gemini/config/mcp_config.json`, with only that role's two tools enabled and eagerly loaded. Repeat with `soko-author`/`pr-author` and `soko-review`/`pr-reviewer`, using their matching socket paths. Do not configure the merge account.
+The setup command refuses an existing different MCP configuration. Agy may leave a zero-byte `mcp_config.json` after reporting no MCP servers; setup fills that role-owned empty file, but still refuses malformed nonempty JSON. It writes one local `soko-github` server to the role account's `~/.gemini/config/mcp_config.json`, with only that role's two tools enabled and eagerly loaded. Repeat with `soko-author`/`pr-author` and `soko-review`/`pr-reviewer`, using their matching socket paths. Do not configure the merge account.
 
 Prepare a read-only probe prompt in the role-owned clone or in an owner-staged `0640` file whose group matches the role. Example content: `Use the soko-github capabilities tool once. Report the role and operations. Do not call any other tool or change GitHub.` Then run:
 
