@@ -8,6 +8,7 @@ const { send } = require('./client.cjs');
 
 const SERVER_NAME = 'soko-github';
 const PROTOCOL_VERSION = '2025-06-18';
+const SUPPORTED_PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 const ROLES = Object.freeze({
   'issue-writer': { user: 'soko-issue', operation: 'issue.create', tool: 'create_issue', fields: { title: 'string', body: 'string' } },
   'pr-author': { user: 'soko-author', operation: 'pr.create', tool: 'create_draft_pr', fields: { title: 'string', body: 'string', head: 'string' } },
@@ -63,7 +64,10 @@ async function handleMessage(message, context) {
   if (id === undefined) return undefined;
   const result = value => ({ jsonrpc: '2.0', id, result: value });
   const error = (code, text) => ({ jsonrpc: '2.0', id, error: { code, message: text } });
-  if (method === 'initialize') return result({ protocolVersion: PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: { name: SERVER_NAME, version: '1.0.0' } });
+  if (method === 'initialize') {
+    if (typeof message.params?.protocolVersion !== 'string') return error(-32602, 'protocol version is required');
+    return result({ protocolVersion: SUPPORTED_PROTOCOLS.has(message.params.protocolVersion) ? message.params.protocolVersion : PROTOCOL_VERSION, capabilities: { tools: {} }, serverInfo: { name: SERVER_NAME, version: '1.0.0' } });
+  }
   if (method === 'ping') return result({});
   if (method === 'tools/list') return result({ tools: toolList(context.role) });
   if (method !== 'tools/call') return error(-32601, 'method not found');
@@ -74,7 +78,7 @@ async function handleMessage(message, context) {
   catch (cause) { return error(-32602, cause.message); }
   try {
     const response = await context.send(context.socketPath, JSON.stringify(request));
-    return result({ content: [{ type: 'text', text: JSON.stringify(response) }], structuredContent: response });
+    return result({ content: [{ type: 'text', text: JSON.stringify(response) }] });
   } catch (cause) {
     return result({ content: [{ type: 'text', text: `Broker request failed: ${cause.message}` }], isError: true });
   }
@@ -96,7 +100,10 @@ async function main() {
   const selected = policy(role);
   if (process.argv.length !== 3 || process.getuid() === 0 || require('node:os').userInfo().username !== selected.user) fail('run under the matching non-root role account');
   const socketPath = process.env.SOKO_GITHUB_BROKER_SOCKET;
-  if (!socketPath || path.basename(socketPath) !== `${role}.sock` || !fs.statSync(socketPath).isSocket()) fail('matching broker socket is required');
+  if (!socketPath || path.basename(socketPath) !== `${role}.sock`) fail('matching broker socket is required');
+  const socket = fs.lstatSync(socketPath);
+  const socketDir = fs.lstatSync(path.dirname(socketPath));
+  if (socket.isSymbolicLink() || !socket.isSocket() || (socket.mode & 0o777) !== 0o660 || socket.gid !== process.getgid() || socket.uid === process.getuid() || !socketDir.isDirectory() || socketDir.isSymbolicLink() || (socketDir.mode & 0o777) !== 0o711 || socketDir.uid !== socket.uid) fail('matching broker-owned socket and directory are required');
   const capabilities = await send(socketPath, JSON.stringify({ operation: 'broker.capabilities', data: {} }));
   if (capabilities.role !== role || !capabilities.operations.includes(selected.operation)) fail('broker role or operation mismatch');
   await serve({ role, socketPath, send });

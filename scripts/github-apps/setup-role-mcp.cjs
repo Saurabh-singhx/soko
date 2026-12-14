@@ -27,21 +27,22 @@ function main() {
   const role = process.argv[2];
   const selected = ROLES[role];
   if (!selected || process.getuid() === 0 || os.userInfo().username !== selected.user) fail('run under the matching non-root role account');
-  const home = os.homedir();
+  const home = os.userInfo().homedir;
   const repo = path.join(home, 'soko');
   if (fs.realpathSync(process.cwd()) !== fs.realpathSync(repo)) fail('run from the role-owned Soko clone');
   const socketPath = process.env.SOKO_GITHUB_BROKER_SOCKET;
   if (!socketPath || path.basename(socketPath) !== `${role}.sock`) fail('matching broker socket path is required');
-  const stat = fs.statSync(socketPath);
-  if (!stat.isSocket() || (stat.mode & 0o777) !== 0o660 || stat.gid !== process.getgid()) fail('matching group-owned broker socket is required');
+  const stat = fs.lstatSync(socketPath);
+  const socketDir = fs.lstatSync(path.dirname(socketPath));
+  if (stat.isSymbolicLink() || !stat.isSocket() || (stat.mode & 0o777) !== 0o660 || stat.gid !== process.getgid() || stat.uid === process.getuid() || !socketDir.isDirectory() || socketDir.isSymbolicLink() || (socketDir.mode & 0o777) !== 0o711 || socketDir.uid !== stat.uid) fail('matching broker-owned socket and directory are required');
   const configPath = path.join(home, '.gemini/config/mcp_config.json');
-  let existing = {};
-  if (fs.existsSync(configPath)) {
+  fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
+  let present = false;
+  try { fs.lstatSync(configPath); present = true; }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (present) {
     if (fs.lstatSync(configPath).isSymbolicLink()) fail('MCP configuration must not be a symlink');
-    const raw = fs.readFileSync(configPath, 'utf8').trim();
-    if (raw) existing = JSON.parse(raw);
-  }
-  if (Object.keys(existing).length && (Object.keys(existing).length !== 1 || !existing.mcpServers || Object.keys(existing.mcpServers).length)) {
+    const existing = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     validateMcpConfig(existing, role, socketPath, repo);
     process.stdout.write('Matching role MCP configuration already exists\n');
     return;

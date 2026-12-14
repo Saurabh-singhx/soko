@@ -19,6 +19,11 @@ test('MCP exposes only capabilities and the matching role operation', () => {
   assert.throws(() => validateArguments('issue-writer', 'create_issue', { title: 'X', body: 'Y', role: 'pr-author' }), /exactly/);
   assert.throws(() => validateArguments('pr-author', 'create_draft_pr', { title: 'X', body: 'Y', head: 'main' }), /invalid PR branch/);
   assert.throws(() => validateArguments('pr-reviewer', 'submit_review', { number: 1, sha, body: 'Okay', event: 'APPROVE' }), /event denied/);
+  assert.deepEqual(validateArguments('pr-author', 'create_draft_pr', { title: ' Fix ', body: 'Details', head: 'fix/valid' }).operation, 'pr.create');
+  assert.throws(() => validateArguments('issue-writer', 'capabilities', { extra: true }), /no arguments/);
+  for (const number of [0, 1.5]) assert.throws(() => validateArguments('pr-reviewer', 'submit_review', { number, sha, body: 'Okay', event: 'COMMENT' }), /invalid number/);
+  assert.throws(() => validateArguments('pr-reviewer', 'submit_review', { number: 1, sha: 'bad', body: 'Okay', event: 'COMMENT' }), /invalid head SHA/);
+  assert.throws(() => validateArguments('issue-writer', 'create_issue', { title: '   ', body: 'Details' }), /invalid title/);
 });
 
 test('MCP handshake and tool call send only the fixed broker operation', async () => {
@@ -26,13 +31,17 @@ test('MCP handshake and tool call send only the fixed broker operation', async (
   const context = { role: 'pr-reviewer', socketPath: '/tmp/pr-reviewer.sock', send: async (socket, payload) => { sent.push({ socket, request: JSON.parse(payload) }); return { id: 42, url: 'https://example.test/review/42' }; } };
   const init = await handleMessage({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, context);
   assert.equal(init.result.protocolVersion, '2025-06-18');
+  assert.equal((await handleMessage({ jsonrpc: '2.0', id: 4, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, context)).result.protocolVersion, '2025-03-26');
   assert.deepEqual((await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, context)).result.tools.map(tool => tool.name), ['capabilities', 'submit_review']);
   const call = await handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'submit_review', arguments: { number: 21, sha, body: 'Review', event: 'COMMENT' } } }, context);
   assert.deepEqual(sent, [{ socket: '/tmp/pr-reviewer.sock', request: { operation: 'review.submit', data: { number: 21, sha, body: 'Review', event: 'COMMENT' } } }]);
-  assert.deepEqual(call.result.structuredContent, { id: 42, url: 'https://example.test/review/42' });
+  assert.deepEqual(JSON.parse(call.result.content[0].text), { id: 42, url: 'https://example.test/review/42' });
   const denied = await handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_issue', arguments: { title: 'X', body: 'Y' } } }, context);
   assert.equal(denied.error.code, -32602);
   assert.equal(sent.length, 1);
+  assert.equal(await handleMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, context), undefined);
+  const failed = await handleMessage({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'capabilities' } }, { ...context, send: async () => { throw new Error('denied'); } });
+  assert.equal(failed.result.isError, true);
 });
 
 test('MCP stdio parser responds to newline-delimited requests and rejects malformed JSON', async () => {
@@ -42,6 +51,13 @@ test('MCP stdio parser responds to newline-delimited requests and rejects malfor
   const lines = output.trim().split('\n').map(JSON.parse);
   assert.equal(lines[0].result.tools[1].name, 'create_issue');
   assert.equal(lines[1].error.code, -32700);
+});
+
+test('MCP stdio parser rejects oversized requests', async () => {
+  let output = '';
+  const writable = new Writable({ write(chunk, _encoding, callback) { output += chunk.toString(); callback(); } });
+  await serve({ role: 'issue-writer', socketPath: '/tmp/issue-writer.sock', send: async () => { throw new Error('unexpected broker call'); } }, Readable.from([`${'x'.repeat(65537)}\n`]), writable);
+  assert.equal(JSON.parse(output).error.code, -32600);
 });
 
 test('role launcher allows only its MCP tools and denies shell and file mutation', () => {
@@ -65,4 +81,10 @@ test('role launcher refuses extra or mismatched MCP servers', () => {
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': entry, other: {} } }, 'issue-writer', socket, repo), /only/);
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, args: [`${repo}/scripts/github-apps/role-mcp.cjs`, 'pr-author'] } } }, 'issue-writer', socket, repo), /does not match/);
   assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, enabledTools: ['create_issue'] } } }, 'issue-writer', socket, repo), /only eager/);
+  assert.throws(() => validateMcpConfig({ ...config, extra: true }, 'issue-writer', socket, repo), /top-level/);
+  assert.throws(() => validateMcpConfig([], 'issue-writer', socket, repo), /top-level/);
+  assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, tools: { ...entry.tools, other: { eager: true } } } } }, 'issue-writer', socket, repo), /unexpected tool options/);
+  assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, tools: { ...entry.tools, capabilities: { eager: true, extra: true } } } } }, 'issue-writer', socket, repo), /unexpected tool options/);
+  assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, disabled: true } } }, 'issue-writer', socket, repo), /does not match/);
+  assert.throws(() => validateMcpConfig({ mcpServers: { 'soko-github': { ...entry, env: { ...entry.env, OTHER: 'x' } } } }, 'issue-writer', socket, repo), /unexpected environment/);
 });
