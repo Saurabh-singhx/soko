@@ -46,7 +46,7 @@ function validateMcpConfig(config, role, socketPath, repo) {
 function validateLocalConfigPaths(home, repo) {
   const configPath = path.join(home, '.gemini/config/mcp_config.json');
   if (fs.lstatSync(configPath).isSymbolicLink()) fail('role MCP configuration must not be a symlink');
-  for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/mcp_config.json', '.gemini/settings.json', '.gemini/config/mcp_config.json', '.gemini/config/settings.json']) {
+  for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/config.json', '.gemini/mcp_config.json', '.gemini/settings.json', '.gemini/config/mcp_config.json', '.gemini/config/settings.json']) {
     if (pathPresent(path.join(repo, relative))) fail(`project configuration is not allowed for a broker role: ${relative}`);
   }
   for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/settings.json', '.gemini/config/settings.json']) {
@@ -57,17 +57,34 @@ function validateLocalConfigPaths(home, repo) {
 
 function validateAgentScope(home, repo, role) {
   const skills = { 'issue-writer': 'issue-intake', 'pr-author': 'pr-handoff', 'pr-reviewer': 'pr-review' };
-  if (!ROLES[role] || !skills[role]) fail('unsupported role');
+  if (!Object.hasOwn(ROLES, role) || !Object.hasOwn(skills, role)) fail('unsupported role');
   for (const directory of [path.join(repo, '.agents'), path.join(repo, '.agents/agents')]) {
     const stat = fs.lstatSync(directory);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) fail('role agent directory must be a real directory');
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid()) fail('role agent directory must be a role-owned real directory');
+  }
+  const projectAgents = path.join(repo, '.agents/agents');
+  for (const name of fs.readdirSync(projectAgents)) {
+    if (!name.endsWith('.md')) fail('unexpected project agent discovery entry');
+    const candidate = path.join(projectAgents, name);
+    const stat = fs.lstatSync(candidate);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== process.getuid() || stat.size > 10000) fail('project agent must be a small role-owned regular file');
+    const content = fs.readFileSync(candidate, 'utf8');
+    const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(content)?.[1];
+    const names = frontmatter?.split('\n').filter(line => /^\s*["']?name["']?\s*:/.test(line)) || [];
+    if (names.length !== 1 || names[0] !== `name: ${name.slice(0, -3)}` || frontmatter.includes('<<:')) fail('project agent name does not match its filename');
+  }
+  for (const directory of [path.join(home, '.gemini'), path.join(home, '.gemini/config')]) {
+    const stat = fs.lstatSync(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid()) fail('role Agy configuration directory must be role-owned and not a symlink');
+  }
+  const globalAgents = path.join(home, '.gemini/config/agents');
+  if (pathPresent(globalAgents)) {
+    const stat = fs.lstatSync(globalAgents);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || fs.readdirSync(globalAgents).length !== 0) fail('global agent discovery directory must be empty and role-owned');
   }
   for (const file of [
     path.join(repo, '.agents/agents.json'),
-    path.join(repo, '.agents/agents', role, 'agent.md'),
     path.join(home, '.gemini/config/agents.json'),
-    path.join(home, '.gemini/config/agents', `${role}.md`),
-    path.join(home, '.gemini/config/agents', role, 'agent.md'),
   ]) {
     if (pathPresent(file)) fail('role agent discovery override is not allowed');
   }
