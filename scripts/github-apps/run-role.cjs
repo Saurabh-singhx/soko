@@ -55,6 +55,43 @@ function validateLocalConfigPaths(home, repo) {
   return configPath;
 }
 
+function validateAgentScope(home, repo, role) {
+  const skills = { 'issue-writer': 'issue-intake', 'pr-author': 'pr-handoff', 'pr-reviewer': 'pr-review' };
+  if (!ROLES[role] || !skills[role]) fail('unsupported role');
+  for (const directory of [path.join(repo, '.agents'), path.join(repo, '.agents/agents')]) {
+    const stat = fs.lstatSync(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) fail('role agent directory must be a real directory');
+  }
+  for (const file of [
+    path.join(repo, '.agents/agents.json'),
+    path.join(repo, '.agents/agents', role, 'agent.md'),
+    path.join(home, '.gemini/config/agents.json'),
+    path.join(home, '.gemini/config/agents', `${role}.md`),
+    path.join(home, '.gemini/config/agents', role, 'agent.md'),
+  ]) {
+    if (pathPresent(file)) fail('role agent discovery override is not allowed');
+  }
+  const file = path.join(repo, '.agents/agents', `${role}.md`);
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== process.getuid() || stat.size > 10000) fail('role agent file must be a small role-owned regular file');
+  const content = fs.readFileSync(file, 'utf8');
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(content);
+  if (!match) fail('role agent frontmatter is missing');
+  const lines = match[1].split('\n');
+  const expected = [
+    `name: ${role}`,
+    lines[1],
+    'tools: []',
+    'excludeDefaultComponents: true',
+    'mainAgent: true',
+    'subagent: false',
+    'commandExecutionPolicy: off',
+    'skills:',
+    `  - skills/${skills[role]}`,
+  ];
+  if (!/^description: \S/.test(lines[1] || '') || lines.length !== expected.length || lines.some((line, index) => line !== expected[index])) fail('role agent tool scope does not match the required frontmatter');
+}
+
 function main() {
   if (process.argv.length !== 5) fail('usage: node run-role.cjs ROLE probe|execute PROMPT.txt');
   const [, , role, mode, promptPath] = process.argv;
@@ -79,6 +116,7 @@ function main() {
   };
   const configPath = validateLocalConfigPaths(home, repo);
   validateMcpConfig(JSON.parse(fs.readFileSync(configPath, 'utf8')), role, socketPath, repo);
+  validateAgentScope(home, repo, role);
   const pluginList = JSON.parse(execFileSync('/usr/local/bin/agy', ['plugin', 'list', '--json'], { cwd: repo, env, encoding: 'utf8', timeout: 15000 }));
   if (!Array.isArray(pluginList) || pluginList.length !== 0) fail('broker role must have no installed plugins');
   const promptStat = fs.statSync(promptPath);
@@ -102,4 +140,4 @@ if (require.main === module) {
   catch (error) { process.stderr.write(`Soko role run failed: ${error.message}\n`); process.exitCode = 1; }
 }
 
-module.exports = { settingsFor, validateMcpConfig, validateLocalConfigPaths };
+module.exports = { settingsFor, validateMcpConfig, validateLocalConfigPaths, validateAgentScope };
