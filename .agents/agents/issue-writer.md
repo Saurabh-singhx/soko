@@ -3,9 +3,7 @@ name: issue-writer
 description: Turn a Soko bug report or feature request into a scoped GitHub issue with observable acceptance criteria.
 tools:
   - read_file
-  - mcp_soko-github_capabilities
-  - mcp_soko-github_create_issue
-excludeDefaultComponents: true
+  - run_command
 mainAgent: true
 subagent: true
 commandExecutionPolicy: sandbox
