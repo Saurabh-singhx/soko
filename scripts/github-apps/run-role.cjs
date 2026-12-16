@@ -46,13 +46,67 @@ function validateMcpConfig(config, role, socketPath, repo) {
 function validateLocalConfigPaths(home, repo) {
   const configPath = path.join(home, '.gemini/config/mcp_config.json');
   if (fs.lstatSync(configPath).isSymbolicLink()) fail('role MCP configuration must not be a symlink');
-  for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/mcp_config.json', '.gemini/settings.json', '.gemini/config/mcp_config.json', '.gemini/config/settings.json']) {
+  for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/config.json', '.gemini/mcp_config.json', '.gemini/settings.json', '.gemini/config/mcp_config.json', '.gemini/config/settings.json']) {
     if (pathPresent(path.join(repo, relative))) fail(`project configuration is not allowed for a broker role: ${relative}`);
   }
   for (const relative of ['.agents/mcp_config.json', '.agents/settings.json', '.gemini/settings.json', '.gemini/config/settings.json']) {
     if (pathPresent(path.join(home, relative))) fail(`user configuration is not allowed for a broker role: ${relative}`);
   }
   return configPath;
+}
+
+function validateAgentScope(home, repo, role) {
+  const skills = { 'issue-writer': 'issue-intake', 'pr-author': 'pr-handoff', 'pr-reviewer': 'pr-review' };
+  if (!Object.hasOwn(ROLES, role) || !Object.hasOwn(skills, role)) fail('unsupported role');
+  for (const directory of [path.join(repo, '.agents'), path.join(repo, '.agents/agents')]) {
+    const stat = fs.lstatSync(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid()) fail('role agent directory must be a role-owned real directory');
+  }
+  const projectAgents = path.join(repo, '.agents/agents');
+  for (const name of fs.readdirSync(projectAgents)) {
+    if (!name.endsWith('.md')) fail('unexpected project agent discovery entry');
+    const candidate = path.join(projectAgents, name);
+    const stat = fs.lstatSync(candidate);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== process.getuid() || stat.size > 10000) fail('project agent must be a small role-owned regular file');
+    const content = fs.readFileSync(candidate, 'utf8');
+    const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(content)?.[1];
+    const names = frontmatter?.split('\n').filter(line => /^\s*["']?name["']?\s*:/.test(line)) || [];
+    if (names.length !== 1 || names[0] !== `name: ${name.slice(0, -3)}` || frontmatter.includes('<<:')) fail('project agent name does not match its filename');
+  }
+  for (const directory of [path.join(home, '.gemini'), path.join(home, '.gemini/config')]) {
+    const stat = fs.lstatSync(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid()) fail('role Agy configuration directory must be role-owned and not a symlink');
+  }
+  const globalAgents = path.join(home, '.gemini/config/agents');
+  if (pathPresent(globalAgents)) {
+    const stat = fs.lstatSync(globalAgents);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || fs.readdirSync(globalAgents).length !== 0) fail('global agent discovery directory must be empty and role-owned');
+  }
+  for (const file of [
+    path.join(repo, '.agents/agents.json'),
+    path.join(home, '.gemini/config/agents.json'),
+  ]) {
+    if (pathPresent(file)) fail('role agent discovery override is not allowed');
+  }
+  const file = path.join(repo, '.agents/agents', `${role}.md`);
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.uid !== process.getuid() || stat.size > 10000) fail('role agent file must be a small role-owned regular file');
+  const content = fs.readFileSync(file, 'utf8');
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(content);
+  if (!match) fail('role agent frontmatter is missing');
+  const lines = match[1].split('\n');
+  const expected = [
+    `name: ${role}`,
+    lines[1],
+    'tools: []',
+    'excludeDefaultComponents: true',
+    'mainAgent: true',
+    'subagent: false',
+    'commandExecutionPolicy: off',
+    'skills:',
+    `  - skills/${skills[role]}`,
+  ];
+  if (!/^description: \S/.test(lines[1] || '') || lines.length !== expected.length || lines.some((line, index) => line !== expected[index])) fail('role agent tool scope does not match the required frontmatter');
 }
 
 function main() {
@@ -79,6 +133,7 @@ function main() {
   };
   const configPath = validateLocalConfigPaths(home, repo);
   validateMcpConfig(JSON.parse(fs.readFileSync(configPath, 'utf8')), role, socketPath, repo);
+  validateAgentScope(home, repo, role);
   const pluginList = JSON.parse(execFileSync('/usr/local/bin/agy', ['plugin', 'list', '--json'], { cwd: repo, env, encoding: 'utf8', timeout: 15000 }));
   if (!Array.isArray(pluginList) || pluginList.length !== 0) fail('broker role must have no installed plugins');
   const promptStat = fs.statSync(promptPath);
@@ -102,4 +157,4 @@ if (require.main === module) {
   catch (error) { process.stderr.write(`Soko role run failed: ${error.message}\n`); process.exitCode = 1; }
 }
 
-module.exports = { settingsFor, validateMcpConfig, validateLocalConfigPaths };
+module.exports = { settingsFor, validateMcpConfig, validateLocalConfigPaths, validateAgentScope };

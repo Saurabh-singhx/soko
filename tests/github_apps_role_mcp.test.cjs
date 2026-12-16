@@ -7,7 +7,7 @@ const path = require('node:path');
 const { Readable, Writable } = require('node:stream');
 const { test } = require('node:test');
 const { validateArguments, toolList, handleMessage, serve } = require('../scripts/github-apps/role-mcp.cjs');
-const { settingsFor, validateMcpConfig, validateLocalConfigPaths } = require('../scripts/github-apps/run-role.cjs');
+const { settingsFor, validateMcpConfig, validateLocalConfigPaths, validateAgentScope } = require('../scripts/github-apps/run-role.cjs');
 const { configFor, ensureRoleConfig } = require('../scripts/github-apps/setup-role-mcp.cjs');
 
 const sha = 'a'.repeat(40);
@@ -140,6 +140,9 @@ test('role launcher rejects project and user config overrides and symlinked MCP 
   fs.writeFileSync(projectConfig, '{}');
   assert.throws(() => validateLocalConfigPaths(home, repo), /project configuration/);
   fs.unlinkSync(projectConfig);
+  fs.writeFileSync(path.join(repo, '.gemini/config.json'), '{"personal_customization_dir":"person"}');
+  assert.throws(() => validateLocalConfigPaths(home, repo), /project configuration/);
+  fs.unlinkSync(path.join(repo, '.gemini/config.json'));
   const userConfig = path.join(home, '.gemini/settings.json');
   fs.writeFileSync(userConfig, '{}');
   assert.throws(() => validateLocalConfigPaths(home, repo), /user configuration/);
@@ -147,4 +150,49 @@ test('role launcher rejects project and user config overrides and symlinked MCP 
   fs.unlinkSync(configPath);
   fs.symlinkSync(path.join(home, 'missing'), configPath);
   assert.throws(() => validateLocalConfigPaths(home, repo), /symlink/);
+});
+
+test('role launcher refuses broadened or shadowed GitHub agent tool scope', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'soko-role-agent-scope-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const repo = path.join(home, 'soko');
+  const agentsDir = path.join(repo, '.agents/agents');
+  fs.mkdirSync(agentsDir, { recursive: true });
+  fs.mkdirSync(path.join(home, '.gemini/config'), { recursive: true });
+  for (const role of ['issue-writer', 'pr-author', 'pr-reviewer']) {
+    fs.copyFileSync(path.join(__dirname, '..', '.agents/agents', `${role}.md`), path.join(agentsDir, `${role}.md`));
+    assert.doesNotThrow(() => validateAgentScope(home, repo, role));
+  }
+  const issueAgent = path.join(agentsDir, 'issue-writer.md');
+  const original = fs.readFileSync(issueAgent, 'utf8');
+  fs.writeFileSync(issueAgent, original.replace('tools: []', 'tools:\n  - run_command'));
+  assert.throws(() => validateAgentScope(home, repo, 'issue-writer'), /tool scope/);
+  fs.writeFileSync(issueAgent, original);
+  fs.writeFileSync(issueAgent, original.replace('excludeDefaultComponents: true', 'excludeDefaultComponents: false'));
+  assert.throws(() => validateAgentScope(home, repo, 'issue-writer'), /tool scope/);
+  fs.writeFileSync(issueAgent, original);
+  const globalAgents = path.join(home, '.gemini/config/agents');
+  fs.mkdirSync(globalAgents, { recursive: true });
+  fs.writeFileSync(path.join(globalAgents, 'issue-writer.md'), original);
+  assert.throws(() => validateAgentScope(home, repo, 'issue-writer'), /global agent discovery/);
+  fs.unlinkSync(path.join(globalAgents, 'issue-writer.md'));
+  const alternateAgent = path.join(agentsDir, 'issue-writer/agent.md');
+  fs.mkdirSync(path.dirname(alternateAgent));
+  fs.writeFileSync(alternateAgent, original);
+  assert.throws(() => validateAgentScope(home, repo, 'issue-writer'), /unexpected project agent/);
+  fs.rmSync(path.dirname(alternateAgent), { recursive: true });
+  fs.writeFileSync(path.join(agentsDir, 'override.md'), original);
+  assert.throws(() => validateAgentScope(home, repo, 'issue-writer'), /name does not match/);
+  fs.unlinkSync(path.join(agentsDir, 'override.md'));
+  const backend = path.join(agentsDir, 'backend.md');
+  fs.writeFileSync(backend, '---\nname: backend\nname: issue-writer\n---\n');
+  assert.throws(() => validateAgentScope(home, repo, 'issue-writer'), /name does not match/);
+  fs.unlinkSync(backend);
+  fs.rmdirSync(globalAgents);
+  fs.symlinkSync(path.join(home, 'missing-agents'), globalAgents);
+  assert.throws(() => validateAgentScope(home, repo, 'issue-writer'), /global agent discovery/);
+  fs.unlinkSync(globalAgents);
+  fs.unlinkSync(issueAgent);
+  fs.symlinkSync(path.join(agentsDir, 'pr-author.md'), issueAgent);
+  assert.throws(() => validateAgentScope(home, repo, 'issue-writer'), /regular file/);
 });
