@@ -2,10 +2,9 @@
 'use strict';
 
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const readline = require('node:readline/promises');
 
 const ROLES = Object.freeze({
@@ -15,6 +14,7 @@ const ROLES = Object.freeze({
 });
 const BRANCH = /^(feat|fix|docs|test|ci|chore|refactor|perf|build|security)\/[a-z0-9][a-z0-9._-]*$/;
 const SHA = /^[0-9a-f]{40}$/;
+const MAX_REQUEST_BYTES = 65536;
 
 function fail(message) { throw new Error(message); }
 function exactKeys(value, keys, label) {
@@ -52,76 +52,117 @@ function readRequest(filename) {
   const fd = fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
     const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.size > 32000) fail('request must be a regular file of at most 32000 bytes');
+    if (!stat.isFile() || stat.size > MAX_REQUEST_BYTES) fail(`request must be a regular file of at most ${MAX_REQUEST_BYTES} bytes`);
     const request = JSON.parse(fs.readFileSync(fd, 'utf8'));
     validateRequest(request);
     return request;
   } finally { fs.closeSync(fd); }
 }
 function confirmationMatches(answer, operation) { return answer.trim() === `submit ${operation}`; }
-function checkedRuntime(socketDir, selected) {
-  if (typeof process.getuid !== 'function' || process.getuid() === 0) fail('run this helper as the non-root broker owner');
-  const dir = fs.lstatSync(socketDir);
-  if (!dir.isDirectory() || dir.isSymbolicLink() || dir.uid !== process.getuid() || (dir.mode & 0o777) !== 0o711) fail('broker directory must be owner-owned, non-symlink, and mode 0711');
-  const group = spawnSync('/usr/bin/getent', ['group', selected.user], { encoding: 'utf8' });
-  if (group.error || group.status !== 0) fail(`missing ${selected.user} group`);
-  const gid = Number(group.stdout.trim().split(':')[2]);
-  if (!Number.isSafeInteger(gid) || !process.getgroups().includes(gid)) fail(`owner must belong to ${selected.user} group`);
-  const socketPath = path.join(socketDir, `${selected.role}.sock`);
-  const socket = fs.lstatSync(socketPath);
-  if (!socket.isSocket() || socket.isSymbolicLink() || socket.uid !== process.getuid() || socket.gid !== gid || (socket.mode & 0o777) !== 0o660) fail('matching broker socket has unexpected ownership or mode');
+function lookupGroup(name) {
+  const result = spawnSync('/usr/bin/getent', ['group', name], { encoding: 'utf8' });
+  if (result.error || result.status !== 0) fail(`missing ${name} group`);
+  return result.stdout;
+}
+function checkedRuntime(socketDir, selected, options = {}) {
+  const uid = options.uid ?? process.getuid();
+  const primaryGid = options.primaryGid ?? process.getgid();
+  const groups = options.groups ?? process.getgroups();
+  const lstat = options.lstat ?? fs.lstatSync;
+  const getGroup = options.lookupGroup ?? lookupGroup;
+  if (uid === 0) fail('run this helper as the non-root broker owner');
+  const directory = path.resolve(socketDir);
+  const dir = lstat(directory);
+  if (!dir.isDirectory() || dir.isSymbolicLink() || dir.uid !== uid || (dir.mode & 0o777) !== 0o711) fail('broker directory must be owner-owned, non-symlink, and mode 0711');
+  const fields = getGroup(selected.user).trim().split(':');
+  if (fields.length < 3 || !/^\d+$/.test(fields[2])) fail(`invalid ${selected.user} group ID`);
+  const gid = Number(fields[2]);
+  if (!Number.isSafeInteger(gid) || !(groups.includes(gid) || primaryGid === gid)) fail(`owner must belong to ${selected.user} group`);
+  const socketPath = path.join(directory, `${selected.role}.sock`);
+  const socket = lstat(socketPath);
+  if (!socket.isSocket() || socket.isSymbolicLink() || socket.uid !== uid || socket.gid !== gid || (socket.mode & 0o777) !== 0o660) fail('matching broker socket has unexpected ownership or mode');
   return { gid, socketPath };
 }
-function stageRequest(socketDir, gid, request) {
+function stageRequest(socketDir, gid, request, io = fs) {
   const filename = path.join(socketDir, `owner-request-${crypto.randomBytes(16).toString('hex')}.json`);
-  const fd = fs.openSync(filename, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+  const fd = io.openSync(filename, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
   try {
-    fs.writeFileSync(fd, JSON.stringify(request));
-    fs.fchownSync(fd, process.getuid(), gid);
-    fs.fchmodSync(fd, 0o640);
-    fs.fsyncSync(fd);
+    io.writeFileSync(fd, JSON.stringify(request));
+    io.fchownSync(fd, process.getuid(), gid);
+    io.fchmodSync(fd, 0o640);
+    io.fsyncSync(fd);
   } catch (error) {
-    fs.closeSync(fd);
-    fs.unlinkSync(filename);
+    try { io.closeSync(fd); }
+    finally { io.unlinkSync(filename); }
     throw error;
   }
-  fs.closeSync(fd);
+  io.closeSync(fd);
   return filename;
 }
-function invokeClient(selected, socketPath, staged) {
+function invokeClient(selected, socketPath, staged, start = spawn) {
   const clone = path.join('/home', selected.user, 'soko');
   const client = path.join(clone, 'scripts/github-apps/client.cjs');
-  const result = spawnSync('/usr/bin/sudo', ['-u', selected.user, '-H', '/usr/bin/env', '-i', `HOME=/home/${selected.user}`, `USER=${selected.user}`, `LOGNAME=${selected.user}`, 'PATH=/usr/bin:/bin', `SOKO_GITHUB_BROKER_SOCKET=${socketPath}`, '/usr/bin/node', client, staged], { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] });
-  if (result.error) throw result.error;
-  if (result.status !== 0) fail(`broker client exited with status ${result.status}`);
-  const response = JSON.parse(result.stdout);
-  if (typeof response.url !== 'string' || !response.url.startsWith('https://github.com/Saurabh-singhx/soko/')) fail('broker response did not contain a Soko GitHub URL');
-  return response;
+  return new Promise((resolve, reject) => {
+    const child = start('/usr/bin/sudo', ['-u', selected.user, '-H', '/usr/bin/env', '-i', `HOME=/home/${selected.user}`, `USER=${selected.user}`, `LOGNAME=${selected.user}`, 'PATH=/usr/bin:/bin', `SOKO_GITHUB_BROKER_SOCKET=${socketPath}`, '/usr/bin/node', client, staged], { stdio: ['inherit', 'pipe', 'inherit'] });
+    let raw = '';
+    let interrupted = false;
+    let tooLarge = false;
+    const onInterrupt = signal => { interrupted = true; child.kill(signal); };
+    const onSigint = () => onInterrupt('SIGINT');
+    const onSigterm = () => onInterrupt('SIGTERM');
+    const detachSignals = () => { process.off('SIGINT', onSigint); process.off('SIGTERM', onSigterm); };
+    process.on('SIGINT', onSigint);
+    process.on('SIGTERM', onSigterm);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => {
+      if (tooLarge) return;
+      raw += chunk;
+      if (Buffer.byteLength(raw) > MAX_REQUEST_BYTES) { tooLarge = true; child.kill(); }
+    });
+    child.once('error', error => { detachSignals(); reject(error); });
+    child.once('close', (code, signal) => {
+      detachSignals();
+      try {
+        if (interrupted || signal === 'SIGINT' || signal === 'SIGTERM') fail('broker client interrupted');
+        if (tooLarge) fail('broker client response too large');
+        if (code !== 0) fail(`broker client exited with status ${code}`);
+        const response = JSON.parse(raw);
+        if (typeof response.url !== 'string' || !response.url.startsWith('https://github.com/Saurabh-singhx/soko/')) fail('broker response did not contain a Soko GitHub URL');
+        resolve(response);
+      } catch (error) { reject(error); }
+    });
+  });
 }
-function submitToBroker(request, selected, socketDir, runtime = checkedRuntime, invoke = invokeClient) {
+async function submitToBroker(request, selected, socketDir, runtime = checkedRuntime, invoke = invokeClient) {
   const { gid, socketPath } = runtime(socketDir, selected);
   const staged = stageRequest(socketDir, gid, request);
-  try { return invoke(selected, socketPath, staged); }
+  try { return await invoke(selected, socketPath, staged); }
   finally { fs.unlinkSync(staged); }
 }
-async function main(argv = process.argv.slice(2)) {
-  if (argv.length < 1 || argv.length > 2 || (argv.length === 2 && argv[0] !== '--dry-run')) fail('usage: node submit.cjs [--dry-run] REQUEST.json');
+async function askConfirmation(question, input, output) {
+  const prompt = readline.createInterface({ input, output });
+  try { return await prompt.question(question); }
+  finally { prompt.close(); }
+}
+async function main(argv = process.argv.slice(2), options = {}) {
   const dryRun = argv[0] === '--dry-run';
+  if (argv.length !== (dryRun ? 2 : 1) || argv.some(value => typeof value !== 'string' || !value)) fail('usage: node submit.cjs [--dry-run] REQUEST.json');
   const request = readRequest(argv[dryRun ? 1 : 0]);
   const selected = validateRequest(request);
-  process.stdout.write(`GitHub operation: ${request.operation}\nOS account: ${selected.user}\nExact request:\n${JSON.stringify(request, null, 2)}\n`);
+  const input = options.input ?? process.stdin;
+  const output = options.output ?? process.stdout;
+  output.write(`GitHub operation: ${request.operation}\nOS account: ${selected.user}\nExact request:\n${JSON.stringify(request, null, 2)}\n`);
   if (dryRun) return;
-  if (!process.stdin.isTTY || !process.stdout.isTTY) fail('interactive terminal required for submission');
-  const prompt = readline.createInterface({ input: process.stdin, output: process.stdout });
-  let answer;
-  try { answer = await prompt.question(`Type "submit ${request.operation}" to send this request: `); }
-  finally { prompt.close(); }
-  if (!confirmationMatches(answer, request.operation)) { process.stdout.write('Cancelled; no GitHub request sent.\n'); return; }
+  if (!input.isTTY || !output.isTTY) fail('interactive terminal required for submission');
+  const ask = options.ask ?? askConfirmation;
+  const answer = await ask(`Type "submit ${request.operation}" to send this request: `, input, output);
+  if (!confirmationMatches(answer, request.operation)) { output.write('Cancelled; no GitHub request sent.\n'); return; }
 
-  const socketDir = process.env.SOKO_GITHUB_BROKER_DIR || `/tmp/soko-github-broker-${process.getuid()}`;
-  const response = submitToBroker(request, selected, socketDir);
-  process.stdout.write(`${JSON.stringify(response)}\n`);
+  const socketDir = options.socketDir ?? process.env.SOKO_GITHUB_BROKER_DIR ?? `/tmp/soko-github-broker-${process.getuid()}`;
+  const submit = options.submit ?? submitToBroker;
+  const response = await submit(request, selected, socketDir);
+  output.write(`${JSON.stringify(response)}\n`);
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`Soko GitHub submission failed: ${error.message}\n`); process.exitCode = 1; });
-module.exports = { validateRequest, readRequest, confirmationMatches, stageRequest, checkedRuntime, submitToBroker, main };
+module.exports = { validateRequest, readRequest, confirmationMatches, stageRequest, checkedRuntime, invokeClient, submitToBroker, main };
