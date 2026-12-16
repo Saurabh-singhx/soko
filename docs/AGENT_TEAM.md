@@ -103,8 +103,10 @@ sudo -u soko-dev -H sh -c 'test -f "$HOME/soko-handoff.bundle" && test ! -L "$HO
 chmod 0600 "$owner_dir/handoff.bundle"
 git bundle verify "$owner_dir/handoff.bundle"
 git clone --no-checkout "$owner_dir/handoff.bundle" "$owner_dir/inspect"
+trusted_master="$(git rev-parse master)"
+test "$(git -C "$owner_dir/inspect" rev-parse refs/remotes/origin/master)" = "$trusted_master"
 verified_sha="$(git -C "$owner_dir/inspect" rev-parse refs/remotes/origin/fix/example)"
-git -C "$owner_dir/inspect" diff --check master..."$verified_sha"
+git -C "$owner_dir/inspect" diff --check "$trusted_master"..."$verified_sha"
 ```
 
 On 2026-12-16, the owner twice smoke-tested the earlier private transfer with a `master`-only bundle: `git bundle verify` passed and `git ls-remote` returned the expected `9c38784eb95afa2a599b3d6b682e2378c5c64e23` under the owner account. The owner then verified the owner-private streaming path above with a `master`-only bundle: `git bundle verify` passed and `git ls-remote` returned the same expected SHA. A completed topic-branch transfer remains to be exercised on the first authorized implementation. Compare `verified_sha` with the specialist's reported SHA, inspect the diff and test evidence in the private clone, and run untrusted tests only under `soko-dev`. If the branch contains secrets or unexpected files, stop before pushing. After accepting the branch, import it into the owner checkout and push the captured SHA, using the actual branch name:
@@ -115,7 +117,14 @@ git fetch "$owner_dir/handoff.bundle" fix/example &&
   git push origin "$verified_sha:refs/heads/fix/example"
 ```
 
-Remove the source bundle as `soko-dev` and the owner-private directory when no longer needed. The development account has no GitHub push credentials. For an external contributor's PR, review the fork's existing PR instead of importing its branch into a privileged role clone.
+After accepting or rejecting the handoff, remove both temporary copies:
+
+```bash
+sudo -u soko-dev -H sh -c 'rm -f "$HOME/soko-handoff.bundle"'
+rm -rf -- "$owner_dir"
+```
+
+The development account has no GitHub push credentials. For an external contributor's PR, review the fork's existing PR instead of importing its branch into a privileged role clone.
 
 The existing open PRs are independent of this agent-team setup. Inspect their live status before acting; do not infer merge authorization from this document.
 
