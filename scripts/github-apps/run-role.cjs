@@ -9,21 +9,26 @@ const { ROLES, SERVER_NAME } = require('./role-mcp.cjs');
 
 function fail(message) { throw new Error(message); }
 function pathPresent(file) { try { fs.lstatSync(file); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } }
+function validateRunMode(mode) {
+  if (!['probe', 'execute'].includes(mode)) fail('unsupported role or mode');
+  if (mode === 'execute') fail('model-backed broker mutations are disabled while the runtime tool-control gate is open');
+}
 
 function settingsFor(role, home, execute) {
   const selected = ROLES[role];
   if (!selected) fail('unsupported role');
+  if (execute) fail('model-backed broker mutations are disabled while the runtime tool-control gate is open');
   const sensitive = ['.gemini', '.ssh', '.config'].map(name => `read_file(${path.join(home, name)})`);
   return {
     agentMode: '',
     toolPermission: 'request-review',
     permissions: {
-      allow: [`mcp(${SERVER_NAME}/capabilities)`, ...(execute ? [`mcp(${SERVER_NAME}/${selected.tool})`] : [])],
+      allow: [`mcp(${SERVER_NAME}/capabilities)`],
       deny: [
         'command(*)', 'unsandboxed(*)', 'write_file(*)',
         'read_url(*)', 'execute_url(*)', 'download_url(*)',
         ...sensitive,
-        ...(!execute ? [`mcp(${SERVER_NAME}/${selected.tool})`] : []),
+        `mcp(${SERVER_NAME}/${selected.tool})`,
       ],
     },
   };
@@ -113,7 +118,8 @@ function main() {
   if (process.argv.length !== 5) fail('usage: node run-role.cjs ROLE probe|execute PROMPT.txt');
   const [, , role, mode, promptPath] = process.argv;
   const selected = ROLES[role];
-  if (!selected || !['probe', 'execute'].includes(mode)) fail('unsupported role or mode');
+  if (!selected) fail('unsupported role or mode');
+  validateRunMode(mode);
   if (process.getuid() === 0 || os.userInfo().username !== selected.user) fail('run under the matching non-root role account');
   const home = os.userInfo().homedir;
   const repo = path.join(home, 'soko');
@@ -157,4 +163,4 @@ if (require.main === module) {
   catch (error) { process.stderr.write(`Soko role run failed: ${error.message}\n`); process.exitCode = 1; }
 }
 
-module.exports = { settingsFor, validateMcpConfig, validateLocalConfigPaths, validateAgentScope };
+module.exports = { validateRunMode, settingsFor, validateMcpConfig, validateLocalConfigPaths, validateAgentScope };

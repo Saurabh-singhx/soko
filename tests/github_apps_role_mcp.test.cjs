@@ -7,7 +7,7 @@ const path = require('node:path');
 const { Readable, Writable } = require('node:stream');
 const { test } = require('node:test');
 const { validateArguments, toolList, handleMessage, serve } = require('../scripts/github-apps/role-mcp.cjs');
-const { settingsFor, validateMcpConfig, validateLocalConfigPaths, validateAgentScope } = require('../scripts/github-apps/run-role.cjs');
+const { validateRunMode, settingsFor, validateMcpConfig, validateLocalConfigPaths, validateAgentScope } = require('../scripts/github-apps/run-role.cjs');
 const { configFor, ensureRoleConfig } = require('../scripts/github-apps/setup-role-mcp.cjs');
 
 const sha = 'a'.repeat(40);
@@ -29,16 +29,19 @@ test('MCP exposes only capabilities and the matching role operation', () => {
   assert.throws(() => validateArguments('issue-writer', 'create_issue', { title: '   ', body: 'Details' }), /invalid title/);
 });
 
-test('MCP handshake and tool call send only the fixed broker operation', async () => {
+test('MCP handshake permits capabilities and blocks model-backed mutations before the broker', async () => {
   const sent = [];
-  const context = { role: 'pr-reviewer', socketPath: '/tmp/pr-reviewer.sock', send: async (socket, payload) => { sent.push({ socket, request: JSON.parse(payload) }); return { id: 42, url: 'https://example.test/review/42' }; } };
+  const context = { role: 'pr-reviewer', socketPath: '/tmp/pr-reviewer.sock', send: async (socket, payload) => { sent.push({ socket, request: JSON.parse(payload) }); return { role: 'pr-reviewer', operations: ['review.submit'] }; } };
   const init = await handleMessage({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, context);
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal((await handleMessage({ jsonrpc: '2.0', id: 4, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, context)).result.protocolVersion, '2025-03-26');
   assert.deepEqual((await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, context)).result.tools.map(tool => tool.name), ['capabilities', 'submit_review']);
-  const call = await handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'submit_review', arguments: { number: 21, sha, body: 'Review', event: 'COMMENT' } } }, context);
-  assert.deepEqual(sent, [{ socket: '/tmp/pr-reviewer.sock', request: { operation: 'review.submit', data: { number: 21, sha, body: 'Review', event: 'COMMENT' } } }]);
-  assert.deepEqual(JSON.parse(call.result.content[0].text), { id: 42, url: 'https://example.test/review/42' });
+  const capabilities = await handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'capabilities', arguments: {} } }, context);
+  assert.deepEqual(sent, [{ socket: '/tmp/pr-reviewer.sock', request: { operation: 'broker.capabilities', data: {} } }]);
+  assert.deepEqual(JSON.parse(capabilities.result.content[0].text), { role: 'pr-reviewer', operations: ['review.submit'] });
+  const mutation = await handleMessage({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'submit_review', arguments: { number: 21, sha, body: 'Review', event: 'COMMENT' } } }, context);
+  assert.match(mutation.error.message, /mutations are disabled/);
+  assert.equal(sent.length, 1);
   const denied = await handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_issue', arguments: { title: 'X', body: 'Y' } } }, context);
   assert.equal(denied.error.code, -32602);
   assert.equal(sent.length, 1);
@@ -70,9 +73,13 @@ test('role launcher allows only its MCP tools and denies shell and file mutation
   assert.ok(settings.permissions.deny.includes('command(*)'));
   assert.ok(settings.permissions.deny.includes('write_file(*)'));
   assert.ok(settings.permissions.deny.includes('read_file(/home/soko-issue/.gemini)'));
-  const execute = settingsFor('issue-writer', '/home/soko-issue', true);
-  assert.ok(execute.permissions.allow.includes('mcp(soko-github/create_issue)'));
-  assert.ok(!execute.permissions.deny.includes('mcp(soko-github/create_issue)'));
+  assert.throws(() => settingsFor('issue-writer', '/home/soko-issue', true), /mutations are disabled/);
+});
+
+test('role launcher accepts probes and rejects execute mode', () => {
+  assert.doesNotThrow(() => validateRunMode('probe'));
+  assert.throws(() => validateRunMode('execute'), /model-backed broker mutations are disabled/);
+  assert.throws(() => validateRunMode('other'), /unsupported role or mode/);
 });
 
 test('role launcher refuses extra or mismatched MCP servers', () => {
