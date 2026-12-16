@@ -77,6 +77,26 @@ That request should return `issue-writer` and `issue.create`. The same command a
 
 For an owner-authorized role request, prepare the exact JSON outside the role account. Stage it in the owner-controlled `0711` socket directory with group ownership matching the role and file mode `0640`, so that role can read it without access to the owner's home or another role's request. For example, the owner can run `install -m 0640 -g soko-issue REQUEST.json /tmp/soko-github-broker-1000/issue-request.json`, then run `SOKO_GITHUB_BROKER_SOCKET=/tmp/soko-github-broker-1000/issue-writer.sock node scripts/github-apps/client.cjs /tmp/soko-github-broker-1000/issue-request.json` directly under `soko-issue`. Remove the staged request after use. The client has no App key or token and cannot choose a different role through the request body. Do not let model-backed `agy` invoke this client while the [runtime tool-control gate](AGENT_TEAM.md#agy-runtime-tool-audit-2026-12-14) is open, including in interactive sessions. Socket denial checks must pass before any role request.
 
+## Owner submission helper
+
+The owner can use `npm run github:submit -- REQUEST.json` instead of manually staging and deleting the file. First review the proposed JSON yourself; the helper then prints the complete request and requires you to type `submit issue.create`, `submit pr.create`, or `submit review.submit` in an interactive terminal. It checks the owner-owned broker directory and matching socket, stages a random `0640` request readable by the owner and matching role group, invokes the direct broker client with `sudo -u` under that account, and removes the staged request afterward, including on client failure or an interrupt while the child is running. It prints the broker's JSON response, including the Soko GitHub URL. Request files are limited to 65536 bytes; GitHub body text remains limited to 30000 characters by the broker. Run `sudo -v` first if your sudo ticket has expired. `npm run github:submit -- --dry-run REQUEST.json` only validates and previews; it does not access the broker. The helper does not support merge or change the model-backed mutation gate. If a submitted request is interrupted or times out, check GitHub for the resource before retrying; the request may already have completed.
+
+Examples of the exact JSON input:
+
+```json
+{"operation":"issue.create","data":{"title":"Tray icon disappears after restart","body":"Observed: ...\nExpected: ...\nAcceptance: ..."}}
+```
+
+```json
+{"operation":"pr.create","data":{"title":"Fix tray icon restart","body":"Summary: ...\nTests: ...\nVisual check: pending","head":"fix/tray-icon-restart"}}
+```
+
+```json
+{"operation":"review.submit","data":{"number":28,"sha":"0123456789abcdef0123456789abcdef01234567","body":"Findings: ...","event":"COMMENT"}}
+```
+
+For a review, independently check the live PR head before confirming. The broker checks it again immediately before posting and rejects a changed head. For a draft PR, push the named topic branch and check its CI first. For an issue, check for duplicates before submission. Keep the request outside any untrusted fork checkout; treat model drafts as proposed text to inspect. The helper itself has no GitHub App key, does not push a branch, update a PR, approve a review, or merge.
+
 ## Merge gate
 
 The merge socket exists but lists no operations while `mergeEnabled` is `false`. Enabling it requires a separate private directory with mode `0700`, configured as `approvalDir`, and a per-PR file named `pr-N.json` with mode `0600` owned by the broker account. The owner creates that file only after recording exact-head review, test, and visual results. Example:
