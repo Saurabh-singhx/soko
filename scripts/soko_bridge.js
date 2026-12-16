@@ -607,7 +607,9 @@ function scanNativeTokenUsage() {
   antigravity.cacheHitRate = agyTotalPrompt > 0 ? Math.round((antigravity.cachedTokens / agyTotalPrompt) * 100) : 0;
 
   // 2. Scan OpenAI Codex CLI Sessions (~/.codex/sessions) with incremental turn-delta slicing
-  const codexBase = path.join(home, '.codex/sessions');
+  const codexDirs = process.env.SOKO_CODEX_SESSIONS_DIR
+    ? process.env.SOKO_CODEX_SESSIONS_DIR.split(path.delimiter).filter(Boolean)
+    : [process.env.CODEX_HOME ? path.join(process.env.CODEX_HOME, 'sessions') : path.join(home, '.codex/sessions')];
   function walkCodex(dir) {
     if (!fs.existsSync(dir)) return;
     try {
@@ -640,10 +642,15 @@ function scanNativeTokenUsage() {
                     if (!isNaN(t)) sessionTime = t;
                   }
 
-                  if (obj.payload?.type === 'token_count') {
-                    const info = obj.payload.info;
-                    const tot = info.total_token_usage;
-                    const last = info.last_token_usage;
+                  const isTokenCount = obj.type === 'token_count' || obj.payload?.type === 'token_count';
+                  const isTokenRecord = obj.type === 'token_usage_record';
+                  if (isTokenCount || isTokenRecord) {
+                    const info = obj.payload?.info;
+                    const tot = info?.total_token_usage
+                      || obj.payload?.thread_token_usage
+                      || (obj.type === 'token_count' ? obj.payload?.usage : null);
+                    const last = info?.last_token_usage
+                      || (isTokenRecord && !tot ? (obj.payload?.turn_token_usage || obj.payload?.usage) : null);
                     const ts = obj.timestamp ? new Date(obj.timestamp).getTime() : sessionTime;
 
                     let dInput = 0;
@@ -652,15 +659,20 @@ function scanNativeTokenUsage() {
                     let dTotal = 0;
 
                     if (tot) {
-                      dInput = Math.max(0, (tot.input_tokens || 0) - prevUsage.input);
-                      dCached = Math.max(0, (tot.cached_input_tokens || 0) - prevUsage.cached);
-                      dOutput = Math.max(0, ((tot.output_tokens || 0) + (tot.reasoning_output_tokens || 0)) - prevUsage.output);
-                      dTotal = Math.max(0, (tot.total_tokens || (dInput + dOutput)) - prevUsage.total);
+                      const totInput = tot.input_tokens || 0;
+                      const totCached = tot.cached_input_tokens || 0;
+                      const totOutput = (tot.output_tokens || 0) + (tot.reasoning_output_tokens || 0);
+                      const totTotal = tot.total_tokens || (totInput + totOutput);
+
+                      dInput = Math.max(0, totInput - prevUsage.input);
+                      dCached = Math.max(0, totCached - prevUsage.cached);
+                      dOutput = Math.max(0, totOutput - prevUsage.output);
+                      dTotal = Math.max(0, totTotal - prevUsage.total);
                       prevUsage = {
-                        input: tot.input_tokens || 0,
-                        cached: tot.cached_input_tokens || 0,
-                        output: (tot.output_tokens || 0) + (tot.reasoning_output_tokens || 0),
-                        total: tot.total_tokens || 0,
+                        input: Math.max(prevUsage.input, totInput),
+                        cached: Math.max(prevUsage.cached, totCached),
+                        output: Math.max(prevUsage.output, totOutput),
+                        total: Math.max(prevUsage.total, totTotal),
                       };
                     } else if (last) {
                       dInput = last.input_tokens || 0;
@@ -743,7 +755,9 @@ function scanNativeTokenUsage() {
       }
     } catch {}
   }
-  walkCodex(codexBase);
+  for (const codexDir of codexDirs) {
+    walkCodex(codexDir);
+  }
 
   const codexTotalPrompt = codex.inputTokens + codex.cachedTokens;
   codex.cacheHitRate = codexTotalPrompt > 0 ? Math.round((codex.cachedTokens / codexTotalPrompt) * 100) : 0;
@@ -2443,37 +2457,41 @@ function checkActiveAgentActivity() {
 
   // 2. OpenAI Codex Sessions Scan
   try {
-    const codexBase = path.join(home, '.codex/sessions');
-    if (fs.existsSync(codexBase)) {
-      function scanCodexDir(dir, depth) {
-        if (depth > 5) return;
-        try {
-          const files = fs.readdirSync(dir, { withFileTypes: true });
-          for (const f of files) {
-            const full = path.join(dir, f.name);
-            if (f.isDirectory()) {
-              scanCodexDir(full, depth + 1);
-            } else if (f.name.startsWith('rollout-') && f.name.endsWith('.jsonl')) {
-              try {
-                const s = fs.statSync(full);
-                const ageMs = now - s.mtimeMs;
-                const sessionId = f.name.replace(/^rollout-/, '').replace(/\.jsonl$/, '');
-                const regKey = `codex:${sessionId}`;
+    const codexDirs = process.env.SOKO_CODEX_SESSIONS_DIR
+      ? process.env.SOKO_CODEX_SESSIONS_DIR.split(path.delimiter).filter(Boolean)
+      : [process.env.CODEX_HOME ? path.join(process.env.CODEX_HOME, 'sessions') : path.join(home, '.codex/sessions')];
+    for (const codexBase of codexDirs) {
+      if (fs.existsSync(codexBase)) {
+        function scanCodexDir(dir, depth) {
+          if (depth > 5) return;
+          try {
+            const files = fs.readdirSync(dir, { withFileTypes: true });
+            for (const f of files) {
+              const full = path.join(dir, f.name);
+              if (f.isDirectory()) {
+                scanCodexDir(full, depth + 1);
+              } else if (f.name.startsWith('rollout-') && f.name.endsWith('.jsonl')) {
+                try {
+                  const s = fs.statSync(full);
+                  const ageMs = now - s.mtimeMs;
+                  const sessionId = f.name.replace(/^rollout-/, '').replace(/\.jsonl$/, '');
+                  const regKey = `codex:${sessionId}`;
 
-                if (ageMs > 15 * 60 * 1000 && !agentSessionRegistry.has(regKey)) {
-                  continue;
-                }
+                  if (ageMs > 15 * 60 * 1000 && !agentSessionRegistry.has(regKey)) {
+                    continue;
+                  }
 
-                const cached = codexActivityCache.get(full);
-                let raw = '';
-                let parsed = cached?.mtimeMs === s.mtimeMs && cached?.size === s.size ? cached.data : null;
-                if (!parsed) {
-                  raw = readCodexActivityTail(full, s.size);
-                  parsed = parseCodexActivity(raw);
-                  codexActivityCache.set(full, { mtimeMs: s.mtimeMs, size: s.size, data: parsed });
-                }
-                const { isDone, taskSummary, detail, finalMessage } = parsed;
-                const codexTokens = parsed.tokensUsed;
+                  const cached = codexActivityCache.get(full);
+                  let raw = '';
+                  let parsed = cached?.mtimeMs === s.mtimeMs && cached?.size === s.size ? cached.data : null;
+                  if (!parsed) {
+                    raw = readCodexActivityTail(full, s.size);
+                    parsed = parseCodexActivity(raw);
+                    codexActivityCache.set(full, { mtimeMs: s.mtimeMs, size: s.size, data: parsed });
+                  }
+                  const { isDone, taskSummary, detail, finalMessage } = parsed;
+                  const existing = agentSessionRegistry.get(regKey);
+                  const codexTokens = parsed.tokensUsed > 0 ? parsed.tokensUsed : (existing?.tokensUsed || 0);
                 let cwd = parsed.cwd;
 
                 if (!cwd) {
@@ -2544,7 +2562,8 @@ function checkActiveAgentActivity() {
           }
         } catch {}
       }
-      scanCodexDir(codexBase, 0);
+        scanCodexDir(codexBase, 0);
+      }
     }
   } catch {}
 

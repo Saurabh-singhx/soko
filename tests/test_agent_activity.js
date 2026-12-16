@@ -228,6 +228,19 @@ async function main() {
     assert.equal(mapped.reasoningSteps.at(-1).title, 'Regression tests passed.');
     assert.equal(mapped.reasoningSteps.length, 4);
   });
+  await test('Large Codex sessions keep latest token counts even when tail exceeds 512KB', () => {
+    const hugeOutput = 'z'.repeat(600000);
+    write('codex/rollout-large-tokens.jsonl', [
+      { type: 'session_meta', payload: { id: 'large-tokens', cwd: '/work/app' } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'First turn' }] } },
+      { type: 'response_item', payload: { type: 'function_call_output', output: hugeOutput } },
+      { type: 'token_usage_record', payload: { usage: { total_tokens: 777 }, thread_token_usage: { total_tokens: 456789 } } },
+      { type: 'event_msg', payload: { type: 'task_started' } },
+      { type: 'response_item', payload: { type: 'function_call_output', output: hugeOutput } },
+    ]);
+    const discovered = manager.discoverSessions().find(s => s.sessionId === 'codex-large-tokens');
+    assert.equal(discovered.tokensUsed, 456789);
+  });
   console.log(`\n${passed} agent activity regressions passed.`);
 }
 main().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => fs.rmSync(temp, { recursive: true, force: true }));

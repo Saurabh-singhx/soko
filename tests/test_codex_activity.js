@@ -117,5 +117,55 @@ try {
   assert.equal(session.status, 'completed');
   assert.equal(session.message, 'Updated startup handling and verified tests.');
   assert.notEqual(session.message, session.taskSummary);
+
+  // Regression: new turn with >64KB output after previous turn's token_count must not drop tokensUsed to 0
+  const largeNewTurn = [
+    ...firstTurn,
+    { type: 'token_usage_record', payload: { usage: { total_tokens: 900 }, thread_token_usage: { total_tokens: 154320 } } },
+    event('token_count', { info: { total_token_usage: { total_tokens: 154320 } } }),
+    event('task_complete'),
+    event('task_started'),
+    message('user', 'Start follow-up turn'),
+    { type: 'response_item', payload: { type: 'function_call_output', output: 'y'.repeat(80000) } },
+    event('token_count', { info: null }),
+  ];
+  session = scan(largeNewTurn);
+  assert.equal(session.status, 'working');
+  assert.equal(session.tokensUsed, 154320, 'prior turn cumulative tokens must survive a new turn tail boundary');
+
+  // Regression: token_usage_record with thread_token_usage works even when token_count has info: null
+  const recordOnly = parseCodexActivity(rollout([
+    ...secondTurn,
+    { type: 'token_usage_record', payload: { usage: { total_tokens: 1200 }, thread_token_usage: { total_tokens: 98765 } } },
+    event('token_count', { info: null }),
+  ]));
+  assert.equal(recordOnly.tokensUsed, 98765);
+
+  // Regression: walkCodex (/api/tokens) handles null info and token_usage_record without double-counting
+  const walkSource = bridgeSource.slice(
+    bridgeSource.indexOf('  // 2. Scan OpenAI Codex CLI Sessions'),
+    bridgeSource.indexOf('  // 3. Scan Anthropic Claude Sessions')
+  );
+  const codexSummary = {
+    id: 'codex', name: 'OpenAI Codex CLI', totalTokens: 0, freshTokens: 0,
+    inputTokens: 0, outputTokens: 0, cachedTokens: 0, todayTokens: 0,
+    todayFreshTokens: 0, todayCachedTokens: 0, cacheHitRate: 0, sessionsCount: 0, color: '#10A37F',
+  };
+  fs.writeFileSync(file, rollout([
+    { timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'token_count', info: null } },
+    { timestamp: new Date().toISOString(), type: 'token_usage_record', payload: {
+      thread_token_usage: { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 200, reasoning_output_tokens: 50, total_tokens: 1250 },
+    } },
+    { timestamp: new Date().toISOString(), type: 'event_msg', payload: {
+      type: 'token_count',
+      info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 600, output_tokens: 200, reasoning_output_tokens: 50, total_tokens: 1250 } },
+    } },
+  ]));
+  vm.runInNewContext(walkSource, {
+    fs, path, home, process, codex: codexSummary, codexSessionCache: new Map(),
+    todayTimestamp: Date.now() - 86400000, recentSessions: [],
+  });
+  assert.equal(codexSummary.totalTokens, 1250, 'walkCodex must count token_usage_record without double-counting token_count');
+  assert.equal(codexSummary.cachedTokens, 600);
 } finally { fs.rmSync(home, {recursive:true,force:true}); }
 console.log('Production island watcher supplies live commentary, commands and AI completion text.');
