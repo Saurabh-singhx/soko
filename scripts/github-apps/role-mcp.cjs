@@ -76,6 +76,7 @@ async function handleMessage(message, context) {
   let request;
   try { request = validateArguments(context.role, params.name, params.arguments ?? {}); }
   catch (cause) { return error(-32602, cause.message); }
+  if (request.operation !== 'broker.capabilities') return error(-32602, 'model-backed broker mutations are disabled while the runtime tool-control gate is open');
   try {
     const response = await context.send(context.socketPath, JSON.stringify(request));
     return result({ content: [{ type: 'text', text: JSON.stringify(response) }] });
