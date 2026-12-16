@@ -123,8 +123,8 @@ function invokeClient(selected, socketPath, staged, start = spawn) {
     child.once('close', (code, signal) => {
       detachSignals();
       try {
-        if (interrupted || signal === 'SIGINT' || signal === 'SIGTERM') fail('broker client interrupted');
         if (tooLarge) fail('broker client response too large');
+        if (interrupted || signal === 'SIGINT' || signal === 'SIGTERM') fail('broker client interrupted');
         if (code !== 0) fail(`broker client exited with status ${code}`);
         const response = JSON.parse(raw);
         if (typeof response.url !== 'string' || !response.url.startsWith('https://github.com/Saurabh-singhx/soko/')) fail('broker response did not contain a Soko GitHub URL');
@@ -133,11 +133,19 @@ function invokeClient(selected, socketPath, staged, start = spawn) {
     });
   });
 }
-async function submitToBroker(request, selected, socketDir, runtime = checkedRuntime, invoke = invokeClient) {
+async function submitToBroker(request, selected, socketDir, runtime = checkedRuntime, invoke = invokeClient, signals = process) {
   const { gid, socketPath } = runtime(socketDir, selected);
   const staged = stageRequest(socketDir, gid, request);
+  const cleanup = () => { try { fs.unlinkSync(staged); } catch (error) { if (error.code !== 'ENOENT') throw error; } };
+  const onInterrupt = () => { try { cleanup(); } catch (error) { process.stderr.write(`Staged request cleanup failed: ${error.message}\n`); } };
+  signals.on('SIGINT', onInterrupt);
+  signals.on('SIGTERM', onInterrupt);
   try { return await invoke(selected, socketPath, staged); }
-  finally { fs.unlinkSync(staged); }
+  finally {
+    signals.off('SIGINT', onInterrupt);
+    signals.off('SIGTERM', onInterrupt);
+    cleanup();
+  }
 }
 async function askConfirmation(question, input, output) {
   const prompt = readline.createInterface({ input, output });

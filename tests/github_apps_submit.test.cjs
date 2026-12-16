@@ -84,7 +84,7 @@ test('runtime checks reject symlink directories, invalid groups, and wrong socke
 test('staging removes its file if a permission operation fails', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'soko-submit-'));
   try {
-    for (const method of ['writeFileSync', 'fchownSync', 'fchmodSync']) {
+    for (const method of ['writeFileSync', 'fchownSync', 'fchmodSync', 'fsyncSync']) {
       const io = { ...fs, [method]: () => { throw new Error(`${method} failed`); } };
       assert.throws(() => stageRequest(dir, process.getgid(), samples[0][0], io), new RegExp(`${method} failed`));
       assert.deepEqual(fs.readdirSync(dir), []);
@@ -121,6 +121,7 @@ test('broker client validates subprocess status and JSON output', async () => {
   await assert.rejects(invokeClient(selected, socket, staged, fakeStart('', 1)), /status 1/);
   await assert.rejects(invokeClient(selected, socket, staged, fakeStart('{')), SyntaxError);
   await assert.rejects(invokeClient(selected, socket, staged, fakeStart(JSON.stringify({ url: 'https://example.com' }))), /Soko GitHub URL/);
+  await assert.rejects(invokeClient(selected, socket, staged, fakeStart('x'.repeat(65537), 0, 'SIGTERM')), /response too large/);
   await assert.rejects(invokeClient(selected, socket, staged, fakeStart('', 0, 'SIGINT')), /interrupted/);
   await assert.rejects(invokeClient(selected, socket, staged, fakeStart('', 0, null, new Error('sudo unavailable'))), /sudo unavailable/);
 });
@@ -141,6 +142,14 @@ test('broker submission removes the staged request on success and failure', asyn
     assert.deepEqual(fs.readdirSync(dir), []);
     await assert.rejects(submitToBroker(request, selected, dir, runtime, async () => { throw new Error('broker failed'); }), /broker failed/);
     assert.deepEqual(fs.readdirSync(dir), []);
+    const signals = new EventEmitter();
+    await assert.rejects(submitToBroker(request, selected, dir, runtime, async () => {
+      assert.equal(fs.readdirSync(dir).length, 1);
+      signals.emit('SIGINT');
+      assert.deepEqual(fs.readdirSync(dir), []);
+      throw new Error('interrupted');
+    }, signals), /interrupted/);
+    assert.deepEqual(fs.readdirSync(dir), []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -158,6 +167,13 @@ test('dry run, missing argument, non-TTY, and cancelled confirmation avoid submi
     await assert.rejects(main([input], { input: { isTTY: false }, output: stdout }), /interactive terminal required/);
     await main([input], { input: stdin, output: stdout, ask: async () => 'no', submit: async () => { submissions++; } });
     assert.equal(submissions, 0);
+    await main([input], { input: stdin, output: stdout, ask: async () => 'submit review.submit', submit: async (request, selected) => {
+      submissions++;
+      assert.deepEqual(request, samples[2][0]);
+      assert.equal(selected.user, 'soko-review');
+      return { id: 1, url: 'https://github.com/Saurabh-singhx/soko/pull/28#pullrequestreview-1' };
+    } });
+    assert.equal(submissions, 1);
     assert.match(output, /OS account: soko-review/);
     assert.match(output, new RegExp(sha));
     assert.match(output, /Cancelled; no GitHub request sent/);
