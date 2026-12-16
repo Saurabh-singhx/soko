@@ -106,7 +106,7 @@ git rev-parse FETCH_HEAD
 git diff --check master...FETCH_HEAD
 ```
 
-Compare `FETCH_HEAD` with the specialist's reported SHA, inspect the diff and tests in an isolated owner worktree, then push the reviewed topic branch from the owner account with `git push origin FETCH_HEAD:refs/heads/fix/example` (using the actual branch name). Remove `/tmp/soko-owner-handoff.bundle` after the handoff. The development account has no GitHub push credentials. If the branch contains secrets or unexpected files, stop before pushing. For an external contributor's PR, review the fork's existing PR instead of importing its branch into a privileged role clone.
+On 2026-12-16, the owner twice smoke-tested the private transfer with a `master`-only bundle: `git bundle verify` passed and `git ls-remote` returned the expected `9c38784eb95afa2a599b3d6b682e2378c5c64e23` under the owner account. Transfer and inspection of a completed topic branch remain to be exercised on the first authorized implementation. Compare `FETCH_HEAD` with the specialist's reported SHA, inspect the diff and tests in an isolated owner worktree, then push the reviewed topic branch from the owner account with `git push origin FETCH_HEAD:refs/heads/fix/example` (using the actual branch name). Remove `/tmp/soko-owner-handoff.bundle` after the handoff. The development account has no GitHub push credentials. If the branch contains secrets or unexpected files, stop before pushing. For an external contributor's PR, review the fork's existing PR instead of importing its branch into a privileged role clone.
 
 The existing open PRs are independent of this agent-team setup. Inspect their live status before acting; do not infer merge authorization from this document.
 
