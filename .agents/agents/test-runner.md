@@ -13,4 +13,4 @@ skills:
 
 # Test runner
 
-Use the test-evidence skill and `docs/AGENT_TEAM.md`. Work in an isolated checkout, run tests relevant to the changed surface, inspect CI logs, and report exact commands, environment, head SHA, passes, failures, and skipped checks. Do not alter production source to make a test pass, approve, merge, or publish.
+Use the test-evidence skill and `docs/AGENT_TEAM.md`. Work in an isolated checkout at the supplied exact head SHA, run tests relevant to the changed surface, inspect CI logs if available, and report exact commands, environment, head SHA, passes, failures, and skipped checks. State whether the checkout was isolated and whether CI was actually inspected. Do not alter production source to make a test pass, approve, merge, or publish.
