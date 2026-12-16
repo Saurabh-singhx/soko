@@ -18,6 +18,7 @@ test('submission maps only the three supported operations to matching accounts',
   for (const [request, user] of samples) assert.equal(validateRequest(request).user, user);
   assert.throws(() => validateRequest({ operation: 'pr.merge', data: { number: 28, sha } }), /only issue.create/);
   assert.throws(() => validateRequest({ operation: 'broker.capabilities', data: {} }), /only issue.create/);
+  assert.throws(() => validateRequest({ operation: '__proto__', data: samples[2][0].data }), /only issue.create/);
 });
 
 test('submission rejects malformed requests before preview', () => {

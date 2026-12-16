@@ -26,8 +26,8 @@ function requiredText(value, label, max) {
 }
 function validateRequest(request) {
   exactKeys(request, ['operation', 'data'], 'request');
+  if (typeof request.operation !== 'string' || !Object.hasOwn(ROLES, request.operation)) fail('only issue.create, pr.create, and review.submit are supported');
   const selected = ROLES[request.operation];
-  if (!selected) fail('only issue.create, pr.create, and review.submit are supported');
   const data = request.data;
   if (request.operation === 'issue.create') {
     exactKeys(data, ['title', 'body'], 'issue');
