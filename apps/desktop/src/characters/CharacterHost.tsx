@@ -124,7 +124,7 @@ export const CharacterHost: React.FC<CharacterHostProps> = (props) => {
 
   // Resolve dynamic eye and accent color based on active state
   const effectiveEyeColor = useMemo(() => {
-    if (props.isOnline === false || props.connectionStatus === 'disconnected' || props.mood === 'alert') {
+    if (props.isOnline === false || props.mood === 'alert') {
       return '#EF4444'; // Red alert / disconnected / offline
     }
     if (props.isDragging) {

@@ -11,7 +11,7 @@ interface CyberCatInternalProps extends CharacterStateProps {
  */
 function resolveNekoState(props: CyberCatInternalProps): string {
   if (props.explicitState && props.explicitState !== 'root' && props.explicitState !== 'idle') return props.explicitState;
-  if (props.isOnline === false || props.connectionStatus === 'disconnected') return 'offline';
+  if (props.isOnline === false) return 'offline';
   if (props.mood === 'alert') return 'alert';
   if (props.isDragging) return 'dragging';
   if (props.gitAction === 'push') return 'git_push';

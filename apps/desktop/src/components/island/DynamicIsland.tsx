@@ -1,8 +1,31 @@
 import React, { useState, useEffect, useRef, useMemo, startTransition } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Zap, Play, Pause, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
+import { motion, AnimatePresence, MotionConfig, useReducedMotion } from 'framer-motion';
+import './island.css';
+import {
+  Check,
+  Zap,
+  ChevronDown,
+  Folder,
+  Layers,
+  GitCommitHorizontal,
+  GitBranch,
+  WifiOff,
+  UploadCloud,
+  LoaderCircle,
+  Hourglass,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { CharacterHost } from '../../characters/CharacterHost.tsx';
-import { getActiveCharacter, getCharacterBackground, subscribeToCharacterChanges } from '../../characters/registry.ts';
+import {
+  getActiveCharacter,
+  getCharacterBackground,
+  subscribeToCharacterChanges,
+} from '../../characters/registry.ts';
 import { CharacterDefinition } from '../../characters/types.ts';
 import { NotificationBanner } from './NotificationBanner.tsx';
 import { CliStatusWidget } from './CliStatusWidget.tsx';
@@ -36,13 +59,18 @@ const formatTokens = (tokens?: number): string => {
   return `${tokens.toLocaleString()} tokens`;
 };
 
-/**
- * Apple-inspired Dynamic Island Container Component.
- *
- * Sits top-center of the screen and smoothly morphs between
- * compact pill and expanded interactive cards using Apple-style spring physics.
- */
+// Keep the mascot mounted while the activity beside it changes.
+const reveal = {
+  initial: { opacity: 0, y: 9, scale: 0.97 },
+  animate: { opacity: 1, y: 0, scale: 1 },
+  exit: { opacity: 0, y: -6, scale: 0.98, pointerEvents: 'none' as const, transition: { duration: 0.1 } },
+  transition: { duration: 0.25, ease: [0.2, 0.85, 0.25, 1] },
+};
+
 export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) => {
+  const reduceMotion = useReducedMotion();
+  const [bridgeOnline, setBridgeOnline] = useState(connectionService.isBridgeOnline());
+  useEffect(() => connectionService.subscribeBridge(setBridgeOnline), []);
   const preferences = useGeneralPreferences();
   const [mode, setMode] = useState<IslandMode>('compact');
   const [mood, setMood] = useState<MascotMood>('idle');
@@ -56,12 +84,8 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   }, []);
 
   // Live connection state
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
-    connectionService.getStatus()
-  );
-  const [pairedDevice, setPairedDevice] = useState<PairedDevice | null>(
-    connectionService.getActiveDevice()
-  );
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(connectionService.getStatus());
+  const [pairedDevice, setPairedDevice] = useState<PairedDevice | null>(connectionService.getActiveDevice());
   const [sasPin, setSasPin] = useState(connectionService.getSasPin());
   const [isConnectionPopoverOpen, setIsConnectionPopoverOpen] = useState(false);
 
@@ -72,25 +96,14 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   const [activeCli, setActiveCli] = useState<CliProcessStatus | null>(null);
   const [activeTransfer, setActiveTransfer] = useState<FileTransferStatus | null>(null);
   const [pendingPair, setPendingPair] = useState<PairRequestPending | null>(null);
-  const [audioStatus, setAudioStatus] = useState<AudioStreamStatus>(
-    connectionService.getAudioStatus()
-  );
+  const [audioStatus, setAudioStatus] = useState<AudioStreamStatus>(connectionService.getAudioStatus());
   const [agentStatus, setAgentStatus] = useState<AgentActivityStatus | null>(() =>
-    connectionService.getAgentActivity()
+    connectionService.getAgentActivity(),
   );
   const [activeSessionIndex, setActiveSessionIndex] = useState(0);
 
   // Completed Agent task notice state (holds message & highlighted tokens)
-  const [completedTaskNotice, setCompletedTaskNotice] = useState<{
-    message: string;
-    tokensUsed?: number;
-    agent?: string | null;
-    name?: string | null;
-    workspace?: string;
-    workspaceName?: string;
-    sessionId?: string;
-    timestamp: number;
-  } | null>(null);
+  const [completedTaskNotice, setCompletedTaskNotice] = useState<AgentActivityStatus | null>(null);
   const completedTaskTimerRef = useRef<any>(null);
 
   const [isBotClicked, setIsBotClicked] = useState(false);
@@ -107,7 +120,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     const handleOnline = () => {
       setIsOnline(true);
       setMood('happy');
-      setTimeout(() => setMood('idle'), 4500);
+      setTimeout(() => setMood((prev) => (prev === 'happy' ? 'idle' : prev)), 4500);
     };
     const handleOffline = () => {
       setIsOnline(false);
@@ -128,21 +141,24 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     const updateChargingStatus = () => {
       if (!isMounted || !batteryObj) return;
       try {
-        const charging = Boolean(batteryObj.charging);
+        const charging = batteryObj.charging && batteryObj.level < 1;
         setIsCharging(charging);
       } catch {}
     };
 
     if (typeof navigator !== 'undefined' && 'getBattery' in navigator) {
-      (navigator as any).getBattery().then((battery: any) => {
-        if (!isMounted) return;
-        batteryObj = battery;
-        updateChargingStatus();
-        battery.addEventListener('chargingchange', updateChargingStatus);
-        battery.addEventListener('levelchange', updateChargingStatus);
-      }).catch(() => {
-        // Battery API gracefully ignored on unsupported hardware
-      });
+      (navigator as any)
+        .getBattery()
+        .then((battery: any) => {
+          if (!isMounted) return;
+          batteryObj = battery;
+          updateChargingStatus();
+          battery.addEventListener('chargingchange', updateChargingStatus);
+          battery.addEventListener('levelchange', updateChargingStatus);
+        })
+        .catch(() => {
+          // Battery API gracefully ignored on unsupported hardware
+        });
     }
 
     return () => {
@@ -206,16 +222,16 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     };
   }, [audioStatus.isPlaying]);
 
-  // Auto-carousel through concurrent active agent sessions when multiple are active
+  // Live telemetry replaces the session array frequently. Restart only on count changes.
+  const sessionCount = agentStatus?.activeSessions?.length ?? 0;
+  const [hasFocus, setHasFocus] = useState(false);
   useEffect(() => {
-    if (!agentStatus?.activeSessions || agentStatus.activeSessions.length <= 1 || isHovered) {
-      return;
-    }
+    if (sessionCount < 2 || isHovered || hasFocus || isConnectionPopoverOpen || reduceMotion) return;
     const interval = setInterval(() => {
-      setActiveSessionIndex((prev) => (prev + 1) % agentStatus.activeSessions!.length);
+      setActiveSessionIndex((prev) => (prev + 1) % sessionCount);
     }, 4500);
     return () => clearInterval(interval);
-  }, [agentStatus?.activeSessions, isHovered]);
+  }, [sessionCount, isHovered, hasFocus, isConnectionPopoverOpen, reduceMotion]);
 
   const currentSession = useMemo(() => {
     if (agentStatus?.activeSessions && agentStatus.activeSessions.length > 0) {
@@ -228,33 +244,52 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   const isAgentRunning = Boolean(
     currentSession &&
     currentSession.agent &&
-    (currentSession.status === 'working' || currentSession.status === 'thinking' || currentSession.status === 'waiting')
+    (currentSession.status === 'working' ||
+      currentSession.status === 'thinking' ||
+      currentSession.status === 'waiting'),
   );
 
-  const currentSessionTheme = useMemo(() => {
-    if (!currentSession) return null;
-    return getAgentProjectTheme(
-      currentSession.agent,
-      currentSession.sessionId,
-      currentSession.workspaceName,
-      activeSessionIndex
-    );
-  }, [currentSession, activeSessionIndex]);
-
-  const completedTaskTheme = useMemo(() => {
-    if (!completedTaskNotice) return null;
-    return getAgentProjectTheme(
-      completedTaskNotice.agent || undefined,
-      completedTaskNotice.sessionId,
-      completedTaskNotice.workspaceName
-    );
-  }, [completedTaskNotice]);
+  const showAudio = audioStatus.isPlaying || audioStatus.isStreamingToMobile || showRecentAudioControls;
+  const finishedSession =
+    currentSession?.status === 'completed' && !currentSession.isSubagent ? currentSession : null;
+  const task = completedTaskNotice || (isAgentRunning ? currentSession : showAudio ? null : finishedSession);
+  const done = task?.status === 'completed';
+  const workspace =
+    task?.workspaceName ||
+    task?.workspace?.split(/[\\/]/).filter(Boolean).pop() ||
+    agentStatus?.workspaceName ||
+    'soko';
+  const theme = getAgentProjectTheme(task?.agent, task?.sessionId, workspace);
+  const taskText =
+    task?.detail ||
+    task?.message ||
+    task?.taskSummary ||
+    (done
+      ? 'Task complete'
+      : task?.status === 'waiting'
+        ? 'Waiting for input'
+        : task?.status === 'thinking'
+          ? 'Thinking…'
+          : 'Working…');
   const [isIdleMascotOnly, setIsIdleMascotOnly] = useState(false);
+  const previewing = useRef(false);
+  const keepAwake =
+    mode !== 'compact' ||
+    isConnectionPopoverOpen ||
+    isHovered ||
+    hasFocus ||
+    Boolean(completedTaskNotice) ||
+    showAudio ||
+    isAgentRunning ||
+    isDragOver ||
+    isDragging;
+  const keepAwakeRef = useRef(keepAwake);
+  keepAwakeRef.current = keepAwake;
   const idleTimerRef = useRef<any>(null);
 
   const isMultiSession = Boolean(
     (agentStatus && agentStatus.activeCount !== undefined && agentStatus.activeCount > 1) ||
-    (agentStatus?.activeSessions && agentStatus.activeSessions.length > 1)
+    (agentStatus?.activeSessions && agentStatus.activeSessions.length > 1),
   );
 
   const effectiveDragging = isDragging || isDragOver;
@@ -286,9 +321,11 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
 
   // Dynamic eye and agent color for ambient backlight glow
   const activeEyeColor = useMemo(() => {
-    if (isOnline === false || connectionStatus === 'disconnected' || mood === 'alert') {
+    if (isOnline === false || mood === 'alert') {
       return '#EF4444'; // Red alert / disconnected / offline
     }
+    if (isIdleMascotOnly) return '#a9acff';
+    if (done) return '#63efc0';
     if (effectiveDragging) {
       return '#FB923C'; // Dragging Neon Orange
     }
@@ -298,15 +335,10 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     if (gitAction === 'commit') {
       return '#2DD4BF'; // Git Commit Cyber Teal
     }
-    if (agentStatus?.agent === 'antigravity' && (mood === 'working' || isAgentRunning)) {
-      return '#38BDF8'; // Electric Sky Cyan for Google Antigravity
-    }
-    if (agentStatus?.agent === 'codex' && (mood === 'working' || isAgentRunning)) {
-      return '#10A37F'; // Cyber Mint for OpenAI Codex
-    }
-    if (agentStatus?.agent === 'claude' && (mood === 'working' || isAgentRunning)) {
-      return '#F59E0B'; // Sunset Amber for Anthropic Claude
-    }
+    if (task?.status === 'waiting') return '#ffc065';
+    if (task?.agent === 'antigravity') return '#83bcff';
+    if (task?.agent === 'codex') return '#63efc0';
+    if (task?.agent === 'claude') return '#ffab81';
     if (mood === 'working') {
       return '#38BDF8'; // Active Working Sky Cyan
     }
@@ -328,11 +360,14 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     if (isHovered) {
       return '#7DD3FC'; // Soft Cyan Hover
     }
-    return '#FFFFFF'; // OLED White
+    return bridgeOnline ? '#63efc0' : '#a0b4ce';
   }, [
-    connectionStatus,
+    bridgeOnline,
+    isIdleMascotOnly,
     mood,
-    agentStatus?.agent,
+    done,
+    task?.agent,
+    task?.status,
     isAgentRunning,
     audioStatus.isPlaying,
     isOnline,
@@ -350,10 +385,6 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   // Stable refs to prevent unmount / teardown loops on hover or popover toggles
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  const isConnectionPopoverOpenRef = useRef(isConnectionPopoverOpen);
-  isConnectionPopoverOpenRef.current = isConnectionPopoverOpen;
-  const isHoveredRef = useRef(isHovered);
-  isHoveredRef.current = isHovered;
 
   // Idle Mascot Mode Configuration & Timers
   const getIdleTimeoutMs = () => {
@@ -372,12 +403,13 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       clearTimeout(idleTimerRef.current);
       idleTimerRef.current = null;
     }
+    previewing.current = false;
     setIsIdleMascotOnly(false);
     const timeoutMs = getIdleTimeoutMs();
-    if (timeoutMs > 0 && modeRef.current === 'compact' && !isConnectionPopoverOpenRef.current && !isHoveredRef.current) {
+    if (timeoutMs > 0 && !keepAwakeRef.current) {
       const delay = Math.max(timeoutMs, gracePeriodMs || 0);
       idleTimerRef.current = setTimeout(() => {
-        setIsIdleMascotOnly(true);
+        if (!keepAwakeRef.current) setIsIdleMascotOnly(true);
       }, delay);
     }
   };
@@ -406,7 +438,10 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     const unsubAgent = connectionService.subscribeAgentActivity((status) => {
       startTransition(() => {
         setAgentStatus(status);
-        if (!status) return;
+        if (!status || status.status === 'idle') {
+          setMood((prev) => (prev === 'thinking' || prev === 'working' ? 'idle' : prev));
+          return;
+        }
 
         if (status.status === 'completed') {
           // If this is a subagent completion, do not trigger completed task notice or wake Soko to completed mood
@@ -421,17 +456,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
             setMood((prev) => (prev === 'happy' ? 'idle' : prev));
           }, 4000);
 
-          const taskMessage = status.message || status.detail || `${status.name || 'Agent'}: Task completed`;
-          setCompletedTaskNotice({
-            message: taskMessage,
-            tokensUsed: status.tokensUsed,
-            agent: status.agent,
-            name: status.name,
-            workspace: status.workspace,
-            workspaceName: status.workspaceName,
-            sessionId: status.sessionId,
-            timestamp: Date.now(),
-          });
+          setCompletedTaskNotice({ ...status, detail: status.message || status.detail });
 
           if (completedTaskTimerRef.current) {
             clearTimeout(completedTaskTimerRef.current);
@@ -447,107 +472,43 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         }
       });
     });
-    return unsubAgent;
+    return () => {
+      unsubAgent();
+      clearTimeout(completedTaskTimerRef.current);
+      clearTimeout(gitTimerRef.current);
+    };
   }, []);
 
-  // Dynamic status text: strictly event-driven, only changes when something is happening
-  const dynamicStatusText = useMemo(() => {
-    // 0. External file dragged over island (drop target)
-    // Note: Moving the island window itself does NOT scramble the status text!
-    if (isDragOver) {
-      return 'Drop to send to phone';
-    }
-
-    // 0b. Git operations
-    if (gitAction === 'push') {
-      return '🚀 GitHub: Pushing changes...';
-    }
-    if (gitAction === 'commit') {
-      return '📦 GitHub: Commit recorded';
-    }
-
-    // 0c. Offline state
-    if (!isOnline) {
-      return '⚠️ Internet Disconnected (Offline)';
-    }
-
-    // 1. File transfer in progress
-    if (activeTransfer && activeTransfer.status === 'active') {
-      return `Transferring ${activeTransfer.filename} (${activeTransfer.percentage}%)`;
-    }
-
-    // 2. CLI execution in progress
-    if (activeCli && activeCli.status === 'running') {
-      return `Running: ${activeCli.title}`;
-    }
-
-    // 3. Active CLI Agent execution (Google Antigravity, OpenAI Codex, Anthropic Claude)
-    if (currentSession && currentSession.agent && (currentSession.status === 'working' || currentSession.status === 'thinking' || currentSession.status === 'waiting')) {
-      const prefix = isMultiSession
-        ? `⚡ [${(activeSessionIndex % (agentStatus?.activeSessions?.length || 1)) + 1}/${agentStatus?.activeSessions?.length || agentStatus?.activeCount}] ${currentSession.name || 'Agent'}`
-        : currentSession.agent === 'antigravity'
-        ? '⚡ Antigravity'
-        : currentSession.agent === 'codex'
-        ? '⚡ Codex'
-        : '⚡ Claude';
-      if (currentSession.status === 'waiting') {
-        return `${prefix}: ${currentSession.detail || 'Waiting...'}`;
-      }
-      return `${prefix}: ${currentSession.detail || 'Thinking...'}`;
-    }
-    if (currentSession && currentSession.agent && currentSession.status === 'completed') {
-      if (currentSession.isSubagent !== true) {
-        return `${currentSession.name || 'Agent'}: Done ✓`;
-      }
-    }
-
-    // 4. Audio playing / streaming (player controls rendered directly in HUD)
-    if (audioStatus.isPlaying) {
-      return audioStatus.title || (audioStatus.isStreamingToMobile ? 'Streaming to Phone' : `${audioStatus.activeApp || 'Audio'} Playing`);
-    }
-    if (audioStatus.isStreamingToMobile) {
-      return 'Streaming audio to phone';
-    }
-
-    // 4b. Ambient battery charging connected
-    if (isCharging) {
-      return '⚡ Battery Charging Connected';
-    }
-
-    // 5. Connection states
-    if (connectionStatus === 'scanning') {
-      return 'Scanning for devices...';
-    }
-    if (connectionStatus === 'connecting') {
-      return 'Connecting...';
-    }
-    if (connectionStatus === 'discovered') {
-      return 'Wi-Fi Device Present • Pair';
-    }
-    if (connectionStatus === 'disconnected') {
-      return 'Not Connected';
-    }
-
-    // 6. Connected & idle: simple small connected text
-    return 'Connected';
-  }, [
-    effectiveDragging,
-    isDragOver,
-    gitAction,
-    isOnline,
-    isCharging,
-    isMultiSession,
-    activeSessionIndex,
-    activeTransfer,
-    activeCli,
-    agentStatus,
-    currentSession,
-    audioStatus.isPlaying,
-    audioStatus.isStreamingToMobile,
-    audioStatus.title,
-    connectionStatus,
-    pairedDevice,
-  ]);
+  const dynamicStatusText = isDragOver
+    ? 'Drop to send'
+    : gitAction === 'push'
+      ? 'Git push'
+      : gitAction === 'commit'
+        ? 'Commit recorded'
+        : !isOnline
+          ? 'Offline'
+          : connectionStatus === 'connected'
+            ? pairedDevice?.name || 'Connected'
+            : connectionStatus === 'connecting'
+              ? 'Connecting…'
+              : connectionStatus === 'discovered'
+                ? 'Device found'
+                : connectionStatus === 'scanning'
+                  ? 'Scanning…'
+                  : bridgeOnline
+                    ? 'Ready'
+                    : 'Bridge offline';
+  const StatusIcon = isDragOver
+    ? UploadCloud
+    : gitAction === 'push'
+      ? GitBranch
+      : gitAction
+        ? GitCommitHorizontal
+        : !isOnline
+          ? WifiOff
+          : isCharging
+            ? Zap
+            : null;
 
   // Auto-close Connection Popover when desktop window loses focus,
   // but preserve popover while the native OS file picker is active
@@ -588,11 +549,6 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         setConnectionStatus(status);
         setPairedDevice(dev);
         setSasPin(connectionService.getSasPin());
-        if (status === 'disconnected') {
-          setMood('searching');
-        } else if (status === 'connected' && modeRef.current === 'compact') {
-          setMood('idle');
-        }
       });
     });
 
@@ -605,10 +561,15 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
 
       const isDuplicate = (item: MirroredNotification) =>
         item.id === notif.id ||
-        (item.packageName === notif.packageName && item.title === notif.title &&
-          item.body === notif.body && Math.abs(item.timestamp - notif.timestamp) < 1500);
-      if ((activeNotificationRef.current && isDuplicate(activeNotificationRef.current)) ||
-          notificationQueueRef.current.some(isDuplicate)) return;
+        (item.packageName === notif.packageName &&
+          item.title === notif.title &&
+          item.body === notif.body &&
+          Math.abs(item.timestamp - notif.timestamp) < 1500);
+      if (
+        (activeNotificationRef.current && isDuplicate(activeNotificationRef.current)) ||
+        notificationQueueRef.current.some(isDuplicate)
+      )
+        return;
 
       // Preserve arrivals during an open card instead of replacing its text mid-read.
       if (activeNotificationRef.current) {
@@ -706,7 +667,8 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       const bodyLen = activeNotification?.body?.length || 0;
       // Generous reading duration: 8s for short, 12s for medium, 18s for long messages
       const isPhoneNotification = !activeNotification?.isAgentDone && !activeNotification?.isTaskDone;
-      const readDelay = (isPhoneNotification && preferences.notificationDuration) || (bodyLen > 180 ? 18000 : bodyLen > 80 ? 12000 : 8000);
+      const readDelay = (isPhoneNotification && preferences.notificationDuration) ||
+        (bodyLen > 180 ? 18000 : bodyLen > 80 ? 12000 : 8000);
       const timer = setTimeout(() => {
         showNextNotification();
       }, readDelay);
@@ -724,7 +686,11 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   // Auto-collapse completed, cancelled, or failed file transfer and clear activeTransfer
   useEffect(() => {
     if (!activeTransfer) return;
-    if (activeTransfer.status === 'completed' || activeTransfer.status === 'cancelled' || activeTransfer.status === 'failed') {
+    if (
+      activeTransfer.status === 'completed' ||
+      activeTransfer.status === 'cancelled' ||
+      activeTransfer.status === 'failed'
+    ) {
       if (isHovered && mode === 'transfer') return;
       const delay = activeTransfer.status === 'completed' ? 6000 : 2500;
       const timer = setTimeout(() => {
@@ -777,6 +743,8 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (document.activeElement?.closest('.soko-hub'))
+          islandRef.current?.querySelector<HTMLButtonElement>('.island-mascot')?.focus();
         if (modeRef.current === 'notification') {
           showNextNotification();
         }
@@ -784,63 +752,31 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       }
     };
 
-    const timer = setTimeout(() => {
-      window.addEventListener('click', handleGlobalClick);
-      window.addEventListener('keydown', handleKeyDown);
-    }, 50);
+    window.addEventListener('click', handleGlobalClick);
+    window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      clearTimeout(timer);
       window.removeEventListener('click', handleGlobalClick);
       window.removeEventListener('keydown', handleKeyDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Arm, disarm, or reset idle timer based on mode, popover, hover state, completedTaskNotice, music playback, and active agent
   useEffect(() => {
-    if (
-      mode !== 'compact' ||
-      isConnectionPopoverOpen ||
-      isHovered ||
-      completedTaskNotice !== null ||
-      audioStatus.isPlaying ||
-      showRecentAudioControls ||
-      (agentStatus && agentStatus.agent && agentStatus.status !== 'idle')
-    ) {
-      if (idleTimerRef.current) {
-        clearTimeout(idleTimerRef.current);
-        idleTimerRef.current = null;
-      }
-      if (
-        mode !== 'compact' ||
-        isConnectionPopoverOpen ||
-        completedTaskNotice !== null ||
-        audioStatus.isPlaying ||
-        showRecentAudioControls ||
-        (agentStatus && agentStatus.agent && agentStatus.status !== 'idle')
-      ) {
-        setIsIdleMascotOnly(false);
-      }
-    } else {
-      wakeToNormalMode();
-    }
-
-    return () => {
-      if (idleTimerRef.current) {
-        clearTimeout(idleTimerRef.current);
-        idleTimerRef.current = null;
-      }
-    };
-  }, [mode, isConnectionPopoverOpen, isHovered, completedTaskNotice, agentStatus?.status, agentStatus?.agent, audioStatus.isPlaying, showRecentAudioControls]);
+    if (!previewing.current) wakeToNormalMode();
+    return () => clearTimeout(idleTimerRef.current);
+  }, [keepAwake]);
 
   // Synchronize with settings updates or instant preview triggers
   useEffect(() => {
-    const handleSettingsChange = () => {
+    const handleSettingsChange = (event: Event) => {
+      if (event instanceof StorageEvent && event.key !== 'soko_idle_timeout') return;
       resetIdleTimer();
     };
 
     const handlePreview = () => {
+      clearTimeout(idleTimerRef.current);
+      previewing.current = true;
       setIsConnectionPopoverOpen(false);
       setIsIdleMascotOnly(true);
     };
@@ -856,85 +792,15 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     };
   }, []);
 
-  // Dynamic avatar size: significantly increased when idle or notification is visible & when clicked
-  const getAvatarSize = () => {
-    if (isIdleMascotOnly) {
-      return 56;
-    }
-    if (mode === 'notification') {
-      return isBotClicked ? 68 : 50;
-    }
-    if (mode === 'pairing') {
-      return 46;
-    }
-    if (isBotClicked) {
-      return 52;
-    }
-    return 42;
-  };
+  const avatarSize = isIdleMascotOnly ? 56 : mode === 'notification' ? (isBotClicked ? 68 : 50) : 44;
 
-  const avatarSize = getAvatarSize();
-
-  // Dimensions based on mode (scaled up for enhanced visibility and touch/drag comfort, bounded by 420px max width)
+  // Use stable widths per activity so individual stream updates don't resize the OS window.
   const getIslandDimensions = (): { width: number; height?: number } => {
-    if (isIdleMascotOnly) {
-      return { width: 68, height: 64 };
-    }
+    if (isIdleMascotOnly) return { width: 68, height: 64 };
     switch (mode) {
-      case 'compact': {
-        if (completedTaskNotice) {
-          const msgLen = completedTaskNotice.message?.length || 0;
-          const hasTokens = Boolean(completedTaskNotice.tokensUsed && completedTaskNotice.tokensUsed > 0);
-          let width = hasTokens ? 370 : 310;
-          if (msgLen > 30) {
-            width = 420;
-          } else if (msgLen > 18) {
-            width = 395;
-          }
-          if (isBotClicked) width = Math.min(430, width + 20);
-          return { width: Math.min(420, width), height: isBotClicked ? 64 : 58 };
-        }
-
-        if (isAgentRunning && currentSession && currentSession.agent) {
-          const detailLen = (currentSession.detail || currentSession.message || '').length;
-          const workspaceLen = (currentSession.workspaceName || '').length;
-          const hasWorkspace = Boolean(currentSession.workspaceName);
-          let width = hasWorkspace ? 380 : 330;
-          if (detailLen > 30 || workspaceLen > 14 || isMultiSession) {
-            width = 420;
-          } else if (detailLen > 16) {
-            width = 395;
-          }
-          if (isBotClicked) width = Math.min(430, width + 20);
-          return { width: Math.min(420, width), height: isBotClicked ? 64 : 58 };
-        }
-
-        if (audioStatus.isPlaying || audioStatus.isStreamingToMobile || showRecentAudioControls) {
-          const titleLen = (audioStatus.title || audioStatus.activeApp || '').length;
-          let width = 380;
-          if (titleLen > 25) {
-            width = 420;
-          } else if (titleLen > 15) {
-            width = 400;
-          } else if (audioStatus.isStreamingToMobile) {
-            width = 390;
-          }
-          if (isBotClicked) width = Math.min(430, width + 20);
-          return { width: Math.min(420, width), height: isBotClicked ? 64 : 58 };
-        }
-
-        if (currentSession && currentSession.agent && currentSession.status === 'completed') {
-          const hasWorkspace = Boolean(currentSession.workspaceName);
-          let width = hasWorkspace ? 370 : 320;
-          if (isBotClicked) width = Math.min(430, width + 20);
-          return { width: Math.min(420, width), height: isBotClicked ? 64 : 58 };
-        }
-
-        const textLen = dynamicStatusText?.length || 0;
-        let baseWidth = textLen > 22 ? 320 : 260;
-        if (isBotClicked) baseWidth += 30;
-        return { width: Math.min(350, baseWidth), height: isBotClicked ? 62 : 54 };
-      }
+      case 'compact':
+        if (!isDragOver && (task || showAudio)) return { width: 410, height: 64 };
+        return { width: isConnectionPopoverOpen ? 360 : 248, height: 56 };
       case 'pairing':
         return { width: 420, height: 80 };
       case 'notification': {
@@ -952,18 +818,15 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
 
   const dims = getIslandDimensions();
 
-  // Critically damped Apple spring physics (Zero bounce, zero overshoot, zero shaking)
-  const springTransition = {
-    type: 'spring',
-    stiffness: 260,
-    damping: 32,
-    mass: 0.8,
-  };
+  const springTransition = reduceMotion
+    ? { duration: 0 }
+    : {
+        type: 'spring' as const,
+        stiffness: 485,
+        damping: 36,
+        mass: 0.78,
+      };
 
-  // Window sizing: Dynamically hugs visible island bounds (compact, sleep orb, notification, popover).
-  // - Expand IMMEDIATELY (0ms) so popovers/cards have full canvas instantly.
-  // - Shrink AFTER exit spring animation settles (240ms) so content finishes exit before window canvas shrinks.
-  // - Eliminates any invisible click barriers on the left or right of the pill or sleep orb!
   const currentWindowWidthRef = useRef(0);
   const currentWindowHeightRef = useRef(0);
 
@@ -1008,12 +871,8 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   }, [mode, activeNotification]);
 
   useEffect(() => {
-    let timer: any = null;
-
-    // Stable window width for awake mode (380px) avoids X11 compositor repositioning/flicker
-    // when toggling between compact pill and the 360px Connection Popover.
-    // In sleep mode, window dynamically contracts to 74px to completely free up background clicks.
-    let targetW = isIdleMascotOnly ? 74 : Math.max(380, dims.width + 4);
+    // Leave only a few transparent pixels around the interactive surface.
+    let targetW = dims.width + 4;
     let targetH = 68;
 
     if (isIdleMascotOnly) {
@@ -1021,7 +880,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       targetH = 72;
     } else if (isConnectionPopoverOpen) {
       targetW = Math.max(380, dims.width + 4);
-      targetH = 580;
+      targetH = 516;
     } else if (mode === 'notification') {
       const rawBody = (activeNotification?.body || '').trim();
       const paragraphs = rawBody ? rawBody.split('\n') : [''];
@@ -1039,19 +898,14 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       const calculatedH = Math.max(110, 80 + Math.ceil(totalLines * 21) + (isBotClicked ? 24 : 0));
       const measuredH = measuredNotificationHeight || 0;
       targetH = Math.min(320, Math.max(calculatedH, measuredH));
-      targetW = Math.max(380, dims.width + 4);
     } else if (mode === 'cli') {
       targetH = 152;
-      targetW = Math.max(380, dims.width + 4);
     } else if (mode === 'transfer') {
       targetH = 110;
-      targetW = Math.max(380, dims.width + 4);
     } else if (mode === 'pairing') {
       targetH = 96;
-      targetW = Math.max(380, dims.width + 4);
     } else {
       targetH = Math.max(54, (dims.height || 54) + 6);
-      targetW = Math.max(380, dims.width + 4);
     }
 
     const currentW = currentWindowWidthRef.current;
@@ -1061,25 +915,21 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       return;
     }
 
-    const isExpanding = targetW > currentW || targetH > currentH;
-
-    if (isExpanding || currentW === 0) {
-      // Expanding horizontally or vertically: immediately grant window canvas so content is never clipped
-      window.electronAPI?.setWindowSize?.(targetW, targetH);
-      currentWindowWidthRef.current = targetW;
-      currentWindowHeightRef.current = targetH;
-    } else {
-      // Shrinking: wait for spring exit animation to settle before shrinking physical window canvas
-      timer = setTimeout(() => {
-        window.electronAPI?.setWindowSize?.(targetW, targetH);
-        currentWindowWidthRef.current = targetW;
-        currentWindowHeightRef.current = targetH;
-      }, 240);
-    }
-
-    return () => {
-      if (timer) clearTimeout(timer);
+    const resize = (width: number, height: number) => {
+      window.electronAPI?.setWindowSize?.(width, height);
+      currentWindowWidthRef.current = width;
+      currentWindowHeightRef.current = height;
     };
+    // On a diagonal resize (e.g. orb to pill), reserve BOTH frames until the spring settles.
+    if (reduceMotion || (targetW >= currentW && targetH >= currentH)) {
+      resize(targetW, targetH);
+      return;
+    }
+    if (targetW > currentW || targetH > currentH) {
+      resize(Math.max(currentW, targetW), Math.max(currentH, targetH));
+    }
+    const timer = setTimeout(() => resize(targetW, targetH), 320);
+    return () => clearTimeout(timer);
   }, [
     mode,
     isConnectionPopoverOpen,
@@ -1089,6 +939,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     isBotClicked,
     dims.width,
     dims.height,
+    reduceMotion,
   ]);
 
   // Ensure OS mouse events are active for the interactive Dynamic Island
@@ -1122,12 +973,15 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!e.dataTransfer.types.includes('Files')) return;
+    if (isIdleMascotOnly) resetIdleTimer();
     setIsDragOver(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
     setIsDragOver(false);
   };
 
@@ -1183,6 +1037,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
 
       const deltaX = moveEvent.screenX - lastX;
       const deltaY = moveEvent.screenY - lastY;
+      if (!isDraggingRef.current && Math.hypot(deltaX, deltaY) < 4) return;
       lastX = moveEvent.screenX;
       lastY = moveEvent.screenY;
 
@@ -1202,6 +1057,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     };
 
     const handleMouseUp = () => {
+      window.removeEventListener('blur', handleMouseUp);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
 
@@ -1210,18 +1066,16 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         flushDeltas();
       }
 
-      if (isDraggingRef.current) {
-        setTimeout(() => {
-          isDraggingRef.current = false;
-          setIsDragging(false);
-        }, 120);
-      } else {
-        setIsDragging(false);
-      }
+      setIsDragging(false);
+      // Suppress only the click generated by this mouseup.
+      setTimeout(() => {
+        isDraggingRef.current = false;
+      }, 0);
     };
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
@@ -1234,9 +1088,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     if (isIdleMascotOnly) {
       resetIdleTimer();
       setMood('happy');
-      setTimeout(() => {
-        setMood('idle');
-      }, 2500);
+      setTimeout(() => setMood((prev) => (prev === 'happy' ? 'idle' : prev)), 2500);
       return;
     }
     if (mode === 'compact') {
@@ -1244,699 +1096,464 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     }
   };
 
+  const scene = isDragOver ? 'drop' : task ? (done ? 'done' : 'agent') : showAudio ? 'audio' : 'status';
+
   return (
-    <div className="flex flex-col items-center justify-start w-full h-full pt-1 select-none">
-      {/* Hidden Native File Input for Real Desktop File Selection */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        className="hidden"
-        onChange={handleFileSelect}
-        onClick={(e) => {
-          (e.target as HTMLInputElement).value = '';
-        }}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="soko-island flex flex-col items-center justify-start w-full h-full pt-1 select-none">
+        {/* Hidden Native File Input for Real Desktop File Selection */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="hidden"
+          onChange={handleFileSelect}
+          onClick={(e) => {
+            (e.target as HTMLInputElement).value = '';
+          }}
+        />
 
-      {/* Morphing Dynamic Island Pill */}
-      <motion.div
-        ref={islandRef}
-        initial={false}
-        animate={{
-          width: dims.width,
-          height: dims.height ?? 'auto',
-        }}
-        transition={springTransition}
-        style={{
-          background: characterBg || undefined,
-          willChange: 'transform, opacity, width, height',
-          backfaceVisibility: 'hidden',
-        }}
-        onMouseDown={handleDragStart}
-        onDoubleClick={handleDoubleClick}
-        onClick={handlePillClick}
-        onMouseEnter={() => {
-          setIsHovered(true);
-          resetIdleTimer();
-          window.electronAPI?.setIgnoreMouseEvents?.(false);
-        }}
-        onMouseMove={() => {
-          if (isIdleMascotOnly) {
-            resetIdleTimer();
+        {/* Morphing Dynamic Island Pill */}
+        <motion.div
+          ref={islandRef}
+          data-scene={isIdleMascotOnly ? 'sleep' : mode === 'compact' ? scene : mode}
+          data-open={isConnectionPopoverOpen}
+          onFocusCapture={(e) => setHasFocus(e.target.matches(':focus-visible'))}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setHasFocus(false);
+          }}
+          initial={false}
+          animate={{
+            width: dims.width,
+            height: dims.height ?? 'auto',
+            borderRadius: mode === 'compact' ? 34 : 24,
+            scale: isDragging ? 0.965 : 1,
+          }}
+          transition={springTransition}
+          style={
+            {
+              '--accent': activeEyeColor,
+              '--character-bg': characterBg || 'transparent',
+            } as React.CSSProperties
           }
-        }}
-        onMouseLeave={() => {
-          setIsHovered(false);
-          resetIdleTimer();
-        }}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={`group relative bg-[#0B0D14]/90 border flex flex-col overflow-hidden backdrop-blur-3xl font-sans transition-colors duration-200 select-none ${
-          isIdleMascotOnly
-            ? 'px-1 items-center justify-center rounded-full border-white/20'
-            : mode === 'notification'
-            ? 'px-4 pt-2.5 pb-3.5 rounded-[24px] border-white/15'
-            : 'px-3.5 py-2 rounded-[30px] border-white/15'
-        } ${
-          isDragOver
-            ? 'border-emerald-400 ring-2 ring-emerald-400/30 scale-[1.02]'
-            : isHovered
-            ? 'border-white/30'
-            : ''
-        } ${
-          mode === 'compact'
-            ? 'cursor-grab active:cursor-grabbing items-center justify-center'
-            : mode === 'notification'
-            ? 'min-h-[72px] max-h-[min(75vh,520px)] justify-start cursor-default'
-            : 'items-center py-2.5 cursor-default'
-        }`}
-        title={
-          isDragOver
-            ? 'Drop file here to transmit to phone!'
-            : isIdleMascotOnly
-            ? 'Soko Mascot — Hover or click to wake'
-            : mode === 'compact'
-            ? 'Soko Island — Drag to move • Double-click to center • Click to open Hub'
-            : undefined
-        }
-      >
-        {/* Subtle Top Grip Indicator - Absolute to avoid displacing vertical center */}
-        {mode === 'compact' && !isIdleMascotOnly && (
-          <div
-            className="absolute top-1 left-1/2 -translate-x-1/2 w-8 h-1 rounded-full bg-white/20 group-hover:bg-white/40 transition-colors pointer-events-none"
-            title="Drag to move • Double-click to center"
-          />
-        )}
-
-        {/* Dynamic Eye-Color Ambient Backlight Aura behind Mascot */}
-        {!isIdleMascotOnly && (
-          <div
-            className="absolute -left-6 top-1/2 -translate-y-1/2 w-32 h-32 rounded-full pointer-events-none transition-opacity duration-300 ease-out"
-            style={{
-              background: `radial-gradient(circle at center, ${activeEyeColor}2A 0%, transparent 70%)`,
-            }}
-          />
-        )}
-
-        <div className={`flex ${isIdleMascotOnly ? 'items-center justify-center w-full h-full' : mode === 'notification' ? 'items-start w-full' : 'items-center w-full my-auto'}`}>
-          {/* Left Anchor: Mascot Character Avatar (Highest stacking layer to guarantee face is never overlapped) */}
-          <div
-            data-no-drag="true"
-            className={`relative z-20 shrink-0 cursor-pointer flex items-center justify-center ${
-              isIdleMascotOnly
-                ? 'p-0 m-0'
-                : mode === 'notification'
-                ? 'pr-2.5 self-start pt-1'
-                : 'pr-3 self-center my-auto'
-            }`}
-            style={{ minWidth: isIdleMascotOnly ? undefined : avatarSize }}
-            onClick={(e) => {
+          onMouseDown={handleDragStart}
+          onDoubleClick={handleDoubleClick}
+          onClick={handlePillClick}
+          onMouseEnter={() => {
+            setIsHovered(true);
+            resetIdleTimer();
+            window.electronAPI?.setIgnoreMouseEvents?.(false);
+          }}
+          onMouseMove={() => {
             if (isIdleMascotOnly) {
-              e.stopPropagation();
               resetIdleTimer();
-              setMood('happy');
-              setTimeout(() => {
-                setMood('idle');
-              }, 2500);
-              return;
-            }
-            if (mode === 'compact') {
-              e.stopPropagation();
-              setIsConnectionPopoverOpen((prev) => !prev);
-            } else if (mode === 'notification') {
-              e.stopPropagation();
-              // Clicked on bot while notification is visible: toggles enlarged bot size!
-              setIsBotClicked((prev) => !prev);
-            } else {
-              e.stopPropagation();
-              setMode('compact');
-              setMood('idle');
-              setIsBotClicked(false);
             }
           }}
-          title={
+          onMouseLeave={() => {
+            setIsHovered(false);
+            resetIdleTimer();
+          }}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`island-shell group relative shrink-0 border flex flex-col overflow-hidden font-sans select-none ${
             isIdleMascotOnly
-              ? 'Click to wake Soko'
+              ? 'px-1 items-center justify-center rounded-full border-white/20'
               : mode === 'notification'
-              ? (isBotClicked ? 'Click to normal size' : 'Click to enlarge bot')
-              : 'Click to manage connection'
+                ? 'px-4 pt-2.5 pb-3.5 rounded-[24px] border-white/15'
+                : 'px-3.5 py-2 rounded-[30px] border-white/15'
+          } ${
+            isDragOver ? 'border-emerald-400 ring-2 ring-emerald-400/30 ' : isHovered ? 'border-white/30' : ''
+          } ${
+            mode === 'compact'
+              ? 'cursor-grab active:cursor-grabbing items-center justify-center'
+              : mode === 'notification'
+                ? 'min-h-[72px] max-h-[300px] justify-start cursor-default'
+                : 'items-center py-2.5 cursor-default'
+          }`}
+          title={
+            isDragOver
+              ? 'Drop file to send'
+              : isIdleMascotOnly
+                ? 'Soko Mascot — Hover or click to wake'
+                : mode === 'compact'
+                  ? 'Soko Island — Drag to move • Double-click to center • Click to open Hub'
+                  : undefined
           }
         >
-          <IslandErrorBoundary name="Mascot" compact>
-            <CharacterHost
-              character={activeChar}
-              mood={mood}
-              size={avatarSize}
-              notificationKey={activeNotification?.id}
-              isMusicPlaying={audioStatus.isPlaying}
-              isIdleMascotOnly={isIdleMascotOnly}
-              connectionStatus={connectionStatus}
-              activeAgent={agentStatus?.agent}
-              agentStatus={agentStatus}
-              isDragging={effectiveDragging}
-              isHovered={isHovered}
-              isCharging={isCharging}
-              isOnline={isOnline}
-              isMultiSession={isMultiSession}
-              gitAction={gitAction}
-            />
-          </IslandErrorBoundary>
-        </div>
+          <div className="island-light" aria-hidden="true" />
+          {!isIdleMascotOnly && mode === 'compact' && <div className="island-grip" aria-hidden="true" />}
+          {scene === 'done' && mode === 'compact' && !isIdleMascotOnly && (
+            <span className="island-sweep" aria-hidden="true" />
+          )}
 
-        {/* Center / Body Section (Strictly bounds content to the right of avatar) */}
-        <AnimatePresence>
-          {!isIdleMascotOnly && (
-            <motion.div
-              key="island-body-content"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{
-                opacity: 0,
-                transition: { duration: 0.15, ease: 'easeOut' },
+          <div
+            className={`flex ${isIdleMascotOnly ? 'items-center w-full h-full' : mode === 'notification' ? 'items-start w-full' : 'items-center w-full my-auto'}`}
+          >
+            {/* Left Anchor: Mascot Character Avatar (Highest stacking layer to guarantee face is never overlapped) */}
+            <motion.button
+              type="button"
+              aria-label={
+                isIdleMascotOnly
+                  ? 'Wake Soko'
+                  : mode === 'compact'
+                    ? 'Soko Hub'
+                    : mode === 'notification'
+                      ? 'Resize mascot'
+                      : 'Collapse island'
+              }
+              aria-expanded={mode === 'compact' && !isIdleMascotOnly ? isConnectionPopoverOpen : undefined}
+              data-no-drag="true"
+              className={`island-mascot relative z-20 shrink-0 flex items-center justify-center ${mode === 'notification' ? 'self-start' : ''}`}
+              initial={false}
+              animate={{ rotate: isDragging ? -10 : isHovered ? 4 : 0, scale: isHovered ? 1.06 : 1 }}
+              whileTap={{ scale: 0.88 }}
+              transition={{ type: 'spring', stiffness: 480, damping: 22 }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (mode === 'compact' || isIdleMascotOnly) {
+                  handlePillClick();
+                } else if (mode === 'notification') {
+                  // Clicked on bot while notification is visible: toggles enlarged bot size!
+                  setIsBotClicked((prev) => !prev);
+                } else {
+                  setMode('compact');
+                  setMood('idle');
+                  setIsBotClicked(false);
+                }
               }}
-              className={`relative z-10 flex-1 min-w-0 flex overflow-hidden ${mode === 'notification' ? 'items-start w-full' : 'items-center my-auto'}`}
+              title={
+                isIdleMascotOnly
+                  ? 'Click to wake Soko'
+                  : mode === 'notification'
+                    ? isBotClicked
+                      ? 'Click to normal size'
+                      : 'Click to enlarge bot'
+                    : mode === 'compact'
+                      ? 'Soko Hub'
+                      : 'Collapse island'
+              }
             >
-              <AnimatePresence mode="popLayout" initial={false}>
-            {mode === 'compact' && (
-              <motion.div
-                key="compact"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{
-                  opacity: 0,
-                  scale: 0.98,
-                  transition: { duration: 0.12, ease: 'easeOut' },
-                }}
-                transition={{
-                  duration: 0.22,
-                  delay: 0.05,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
-                className="flex items-center justify-start w-full select-none min-w-0 pr-1 overflow-hidden"
-              >
-                {completedTaskNotice ? (
-                  <motion.div
-                    key={`completed-${completedTaskNotice.sessionId || completedTaskNotice.agent || 'agent'}-${completedTaskNotice.workspaceName || ''}`}
-                    initial={{ opacity: 0, y: 2 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -2 }}
-                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                    className="w-full flex flex-col justify-center min-w-0 pr-0.5 cursor-pointer group/msg"
-                    onClick={(e) => {
-                      if (isDraggingRef.current) return;
-                      e.stopPropagation();
-                      setIsConnectionPopoverOpen((prev) => !prev);
-                    }}
-                    title={`${completedTaskNotice.message} • Click to manage`}
-                  >
-                    {/* Header Row: Done Check + Agent + Themed Project Badge + Tokens */}
-                    <div className="flex items-center justify-between gap-1.5 w-full min-w-0 leading-none h-[18px]">
-                      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-                        <div className="w-3.5 h-3.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
-                          <Check size={9} className="text-emerald-400 stroke-[3]" />
+              <IslandErrorBoundary name="Mascot" compact>
+                <CharacterHost
+                  character={activeChar}
+                  mood={isIdleMascotOnly ? 'idle' : mood}
+                  size={avatarSize}
+                  notificationKey={activeNotification?.id}
+                  isMusicPlaying={audioStatus.isPlaying}
+                  isIdleMascotOnly={isIdleMascotOnly}
+                  connectionStatus={connectionStatus}
+                  activeAgent={task?.agent || agentStatus?.agent}
+                  agentStatus={agentStatus}
+                  isDragging={effectiveDragging}
+                  isHovered={isHovered}
+                  isCharging={isCharging && !isIdleMascotOnly}
+                  isOnline={isOnline}
+                  isMultiSession={isMultiSession}
+                  gitAction={gitAction}
+                />
+              </IslandErrorBoundary>
+            </motion.button>
+
+            <AnimatePresence initial={false} mode="popLayout">
+              {!isIdleMascotOnly && (
+                <motion.div
+                  key={mode === 'compact' ? scene : mode}
+                  {...reveal}
+                  className="island-body relative z-10 flex-1 min-w-0"
+                >
+                  {mode === 'compact' &&
+                    (scene === 'audio' ? (
+                      <div className="island-player">
+                        <div className="island-wave" data-playing={audioStatus.isPlaying} aria-hidden="true">
+                          {[9, 17, 24, 13, 20, 10, 16].map((height, i) => (
+                            <i key={i} style={{ height, animationDelay: `${-i * 0.29}s` }} />
+                          ))}
                         </div>
-                        <span className="text-[10px] font-semibold text-emerald-400 tracking-wide uppercase shrink-0 max-w-[100px] truncate">
-                          {completedTaskNotice.name || completedTaskNotice.agent || 'Agent'}
-                        </span>
-                        {(() => {
-                          const wsName = completedTaskNotice.workspaceName ||
-                            (completedTaskNotice.workspace ? completedTaskNotice.workspace.split('/').filter(Boolean).pop() : '') ||
-                            agentStatus?.workspaceName ||
-                            'soko';
-                          const wsPath = completedTaskNotice.workspace || agentStatus?.workspace || wsName;
-                          return wsName && completedTaskTheme ? (
-                            <span
-                              className={`text-[9px] font-mono font-medium px-1.5 py-[1px] rounded border min-w-0 max-w-[120px] truncate transition-colors ${completedTaskTheme.bg} ${completedTaskTheme.text} ${completedTaskTheme.border}`}
-                              title={`Project: ${wsName}\nPath: ${wsPath}`}
+                        <div className="min-w-0 flex-1">
+                          <div
+                            key={audioStatus.title}
+                            className="island-roll truncate text-[13px] font-semibold"
+                            title={audioStatus.title}
+                          >
+                            {audioStatus.title || audioStatus.activeApp || 'Desktop audio'}
+                          </div>
+                          <div className="truncate text-[11px] text-emerald-200">
+                            {audioStatus.isStreamingToMobile
+                              ? 'Streaming'
+                              : !audioStatus.isPlaying
+                                ? 'Paused'
+                                : (audioStatus.title && audioStatus.activeApp) || 'Now playing'}
+                          </div>
+                        </div>
+                        {(['prev', 'play-pause', 'next', 'mute'] as const).map((action, i) => {
+                          const Icon = [
+                            SkipBack,
+                            audioStatus.isPlaying ? Pause : Play,
+                            SkipForward,
+                            audioStatus.isSpeakerMuted ? VolumeX : Volume2,
+                          ][i];
+                          const label = [
+                            'Previous Track',
+                            audioStatus.isPlaying ? 'Pause' : 'Play',
+                            'Next Track',
+                            audioStatus.isSpeakerMuted ? 'Unmute PC Speaker' : 'Mute PC Speaker',
+                          ][i];
+                          return (
+                            <button
+                              key={action}
+                              title={label}
+                              aria-label={label}
+                              data-control={action}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (action === 'mute') connectionService.toggleSpeakerMute();
+                                else connectionService.controlAudio(action);
+                              }}
                             >
-                              📁 {wsName}
+                              <Icon
+                                key={label}
+                                className="island-roll"
+                                size={15}
+                                fill={action === 'mute' ? 'none' : 'currentColor'}
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : scene !== 'drop' && task ? (
+                      <div className="island-task">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <div
+                            key={task.sessionId || task.agent}
+                            className="island-roll min-w-0 flex-1 overflow-hidden flex items-center gap-1.5"
+                          >
+                            {done ? (
+                              <Check className="island-check" size={16} strokeWidth={3} />
+                            ) : task.status === 'waiting' ? (
+                              <Hourglass size={13} />
+                            ) : (
+                              <LoaderCircle className="island-spin" size={14} />
+                            )}
+                            <span className="font-semibold truncate max-w-[100px] capitalize">
+                              {task.name || task.agent || 'Agent'}
                             </span>
-                          ) : null;
-                        })()}
+                            {done && <span className="text-emerald-300 text-[11px]">Done</span>}
+                            <span
+                              className={`island-workspace ${theme.text} ${theme.bg}`}
+                              title={task.workspace || workspace}
+                            >
+                              <Folder size={11} />
+                              <span className="truncate">{workspace}</span>
+                            </span>
+                          </div>
+                          {done && task.tokensUsed != null && task.tokensUsed > 0 && (
+                            <button
+                              className="island-tokens shrink-0 flex items-center gap-1 whitespace-nowrap ml-auto border border-emerald-400/30 text-emerald-300"
+                              title="View token telemetry"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setIsConnectionPopoverOpen(false);
+                                onOpenSettings('tokens');
+                              }}
+                            >
+                              <Zap size={11} />
+                              {formatTokens(task.tokensUsed)}
+                            </button>
+                          )}
+                          {!done && sessionCount > 1 && (
+                            <button
+                              className="island-switch"
+                              aria-label="Next agent session"
+                              title={`${sessionCount} active sessions · Switch agent`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveSessionIndex((index) => (index + 1) % sessionCount);
+                              }}
+                            >
+                              <Layers size={12} />
+                              {(activeSessionIndex % sessionCount) + 1} / {sessionCount}
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex min-w-0 text-white/90">
+                          <span
+                            key={task.sessionId || task.agent}
+                            className="island-roll truncate min-w-0 flex-1"
+                            title={taskText}
+                          >
+                            {taskText}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div key="default-status-pill" className="flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[14px] leading-[18px] font-semibold tracking-tight">Soko</div>
+                          <div
+                            key={dynamicStatusText}
+                            className="island-roll flex items-center gap-1 text-[11px] leading-4 text-slate-300"
+                          >
+                            {StatusIcon && <StatusIcon size={12} />}
+                            <span className="truncate">{dynamicStatusText}</span>
+                          </div>
+                        </div>
+                        <div aria-hidden="true" className="island-signal" data-live={bridgeOnline && isOnline}>
+                          {[1, 2, 1, 3, 5, 2, 1, 3, 1].map((n, i) => (
+                            <i key={i} style={{ height: n * 4 - 1, animationDelay: `${i * 65}ms` }} />
+                          ))}
+                        </div>
+                        <span className="island-chevron">
+                          <ChevronDown size={16} />
+                        </span>
+                      </div>
+                    ))}
+
+                  {mode === 'notification' && activeNotification && (
+                    <IslandErrorBoundary name="NotificationBanner">
+                      <NotificationBanner
+                        key={activeNotification.id}
+                        notification={activeNotification}
+                        hidePreview={!preferences.messagePreviews && !activeNotification.isAgentDone && !activeNotification.isTaskDone}
+                        onDismiss={() => {
+                          showNextNotification();
+                        }}
+                      />
+                    </IslandErrorBoundary>
+                  )}
+
+                  {mode === 'cli' && activeCli && (
+                    <IslandErrorBoundary name="CliStatusWidget">
+                      <CliStatusWidget
+                        key="cli"
+                        status={activeCli}
+                        onCancel={() => {
+                          setMode('compact');
+                          setMood('idle');
+                        }}
+                      />
+                    </IslandErrorBoundary>
+                  )}
+
+                  {mode === 'transfer' && activeTransfer && (
+                    <IslandErrorBoundary name="TransferProgress">
+                      <TransferProgress
+                        key="transfer"
+                        transfer={activeTransfer}
+                        onCancel={() => {
+                          connectionService.stopTransferSimulation();
+                          connectionService.cancelTransfer(activeTransfer.id, activeTransfer.filename);
+                          setActiveTransfer({
+                            ...activeTransfer,
+                            status: 'cancelled',
+                          });
+                          setMood('error');
+                        }}
+                        onRetry={() => {
+                          connectionService.retryTransfer(activeTransfer.id, activeTransfer.filename);
+                          setMood('working');
+                        }}
+                        onDismiss={() => {
+                          setActiveTransfer(null);
+                          setMode('compact');
+                          setMood('idle');
+                        }}
+                      />
+                    </IslandErrorBoundary>
+                  )}
+
+                  {mode === 'pairing' && pendingPair && (
+                    <motion.div
+                      key="pairing"
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      transition={{ duration: 0.2 }}
+                      className="flex items-center justify-between w-full select-none"
+                    >
+                      <div className="flex flex-col min-w-0 pr-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 font-mono">
+                            Link Request
+                          </span>
+                          <span className="text-white/30">•</span>
+                          <span className="text-xs font-semibold text-white truncate max-w-[150px]">
+                            {pendingPair.deviceName}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-linear-text-secondary font-mono flex items-center gap-1.5 mt-0.5">
+                          <span>PIN:</span>
+                          <span className="text-emerald-400 font-bold bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 rounded">
+                            {pendingPair.pin}
+                          </span>
+                          <span className="text-white/40 truncate text-[10px]">({pendingPair.model})</span>
+                        </div>
                       </div>
 
-                      {/* Right: Highlighted Tokens Used Badge */}
-                      {completedTaskNotice.tokensUsed !== undefined && completedTaskNotice.tokensUsed > 0 && (
-                        <div
+                      <div className="flex items-center gap-2 shrink-0" data-no-drag="true">
+                        <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            onOpenSettings('tokens');
+                            connectionService.approvePairing(pendingPair.deviceId, false);
+                            setPendingPair(null);
+                            setMode('compact');
+                            setMood('idle');
                           }}
-                          className="shrink-0 flex items-center gap-1 px-1.5 py-[1px] rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 font-mono text-[9.5px] font-semibold tracking-tight whitespace-nowrap ml-auto cursor-pointer active:scale-95 transition-all"
-                          title={`Tokens used in this agent task: ${completedTaskNotice.tokensUsed.toLocaleString()} • Click to view Token Telemetry`}
+                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 text-xs font-medium active:scale-95 transition-all"
+                          title="Reject device connection"
                         >
-                          <Zap size={9} className="text-emerald-300 fill-emerald-300 shrink-0" />
-                          <span>{formatTokens(completedTaskNotice.tokensUsed)}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Message Row: Full Width Clear Text */}
-                    <div className="flex items-center gap-1.5 w-full min-w-0 mt-0.5 h-[18px] overflow-hidden">
-                      <span
-                        className="text-[12px] text-white/95 font-medium tracking-tight truncate min-w-0 flex-1 group-hover/msg:text-emerald-200 transition-colors"
-                      >
-                        {completedTaskNotice.message}
-                      </span>
-                    </div>
-                  </motion.div>
-                ) : (
-                  /* Two-Tier Dynamic Island Status or Centered Connection */
-                  <div
-                    className="flex-1 flex flex-col justify-center min-w-0 px-1 cursor-pointer"
-                    onClick={(e) => {
-                      if (isDraggingRef.current) return;
-                      e.stopPropagation();
-                      setIsConnectionPopoverOpen((prev) => !prev);
-                    }}
-                    title={
-                      isAgentRunning && currentSession
-                        ? `${currentSession.name || currentSession.agent}: ${currentSession.detail || 'In progress'} (${currentSession.workspaceName || agentStatus?.workspaceName || 'soko'}) • Click to manage`
-                        : connectionStatus === 'connected'
-                        ? `Connected to ${pairedDevice?.name || 'Phone'} • Click to manage`
-                        : connectionStatus === 'discovered'
-                        ? 'Wi-Fi Device Available • Click to Start Pairing'
-                        : 'Click to connect a device'
-                    }
-                  >
-                    <AnimatePresence mode="wait" initial={false}>
-                      {isAgentRunning && currentSession && currentSession.agent ? (
-                        <motion.div
-                          key={`agent-${currentSession.sessionId || currentSession.agent}-${currentSession.workspaceName || agentStatus?.workspaceName || ''}`}
-                          initial={{ opacity: 0, y: 2 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -2 }}
-                          transition={{ duration: 0.18, ease: 'easeOut' }}
-                          className="w-full flex flex-col justify-center min-w-0"
+                          Deny
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            connectionService.approvePairing(pendingPair.deviceId, true);
+                            setPendingPair(null);
+                            setMode('compact');
+                            setMood('happy');
+                          }}
+                          className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-semibold shadow-[0_0_12px_rgba(52,211,153,0.4)] active:scale-95 transition-all"
+                          title="Approve device connection"
                         >
-                          {/* Header Row: Agent Title + Project Badge + Multi-Agent Pill */}
-                          <div className="flex items-center justify-between gap-1.5 w-full min-w-0 leading-none h-[18px]">
-                            <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-                              <span className={`text-[10px] font-semibold tracking-wide uppercase shrink-0 flex items-center gap-1 ${currentSessionTheme?.agentText || 'text-indigo-400'}`}>
-                                <span>{currentSession.agent === 'antigravity' ? '⚡ Antigravity' : currentSession.agent === 'codex' ? '⚡ Codex' : '⚡ Claude'}</span>
-                              </span>
-
-                              {(() => {
-                                const wsName = currentSession.workspaceName ||
-                                  (currentSession.workspace ? currentSession.workspace.split('/').filter(Boolean).pop() : '') ||
-                                  agentStatus?.workspaceName ||
-                                  'soko';
-                                const wsPath = currentSession.workspace || agentStatus?.workspace || wsName;
-                                return wsName && currentSessionTheme ? (
-                                  <span
-                                    className={`text-[9px] font-mono font-medium px-1.5 py-[1px] rounded border min-w-0 max-w-[120px] truncate transition-colors ${currentSessionTheme.bg} ${currentSessionTheme.text} ${currentSessionTheme.border}`}
-                                    title={`Project: ${wsName}\nPath: ${wsPath}`}
-                                  >
-                                    📁 {wsName}
-                                  </span>
-                                ) : null;
-                              })()}
-                            </div>
-
-                            {/* Multi-Agent Concurrent Session Switcher Pill */}
-                            {agentStatus && agentStatus.activeCount !== undefined && agentStatus.activeCount > 1 && (
-                              <motion.button
-                                initial={{ opacity: 0, scale: 0.8 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0.8 }}
-                                whileTap={{ scale: 0.94 }}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (agentStatus.activeSessions && agentStatus.activeSessions.length > 0) {
-                                    setActiveSessionIndex((prev) => (prev + 1) % agentStatus.activeSessions!.length);
-                                  }
-                                }}
-                                className="flex items-center gap-1 px-1.5 py-[1px] rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[9px] font-mono tracking-tight shrink-0 transition-all cursor-pointer active:scale-95"
-                                title={`${agentStatus.activeCount} CLI Agents Active • Click to switch displayed session`}
-                              >
-                                <span className="w-1 h-1 rounded-full bg-cyan-400 shrink-0" />
-                                <span>{agentStatus.activeCount} agents</span>
-                                <span className="text-cyan-400/60 text-[8.5px]">
-                                  {(activeSessionIndex % (agentStatus.activeSessions?.length || 1)) + 1}/{(agentStatus.activeSessions?.length || agentStatus.activeCount)}
-                                </span>
-                              </motion.button>
-                            )}
-                          </div>
-
-                          {/* Message Row: Full Width Clear Agent Action / Detail */}
-                          <div className="flex items-center gap-1.5 w-full min-w-0 mt-0.5 h-[18px] overflow-hidden">
-                            <span
-                              className="text-[12px] text-white/95 font-medium tracking-tight truncate min-w-0 flex-1 hover:text-white transition-colors"
-                              title={currentSession.detail || currentSession.message || (currentSession.status === 'waiting' ? 'Waiting for background task...' : 'Working on task...')}
-                            >
-                              {currentSession.detail || currentSession.message || (currentSession.status === 'waiting' ? 'Waiting for background task...' : 'Working on task...')}
-                            </span>
-                          </div>
-                        </motion.div>
-                      ) : (audioStatus.isPlaying || audioStatus.isStreamingToMobile || showRecentAudioControls) ? (
-                        <motion.div
-                          key="audio-player-controls"
-                          initial={{ opacity: 0, y: 2 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -2 }}
-                          transition={{ duration: 0.18, ease: 'easeOut' }}
-                          className="w-full flex items-center justify-between gap-1.5 min-w-0 pr-0.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {/* Left: Waveform Visualizer & Source Info */}
-                          <div
-                            className="flex items-center gap-1.5 min-w-0 overflow-hidden cursor-pointer group/audio flex-1"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIsConnectionPopoverOpen((prev) => !prev);
-                            }}
-                            title={`${audioStatus.title ? `${audioStatus.title} • ` : ''}${audioStatus.activeApp || 'Desktop Audio'}${audioStatus.isStreamingToMobile ? ' • Streaming to Phone' : ''} • Click to manage`}
-                          >
-                            {/* Animated Equalizer Waveform Bars */}
-                            <div className="flex items-end gap-[2px] h-3 pb-[1px] shrink-0">
-                              <motion.span
-                                className="w-[2px] rounded-full bg-emerald-400"
-                                animate={audioStatus.isPlaying ? { height: ['3px', '11px', '4px', '10px', '3px'] } : { height: '3px' }}
-                                transition={{ duration: 0.65, repeat: Infinity, ease: 'easeInOut' }}
-                              />
-                              <motion.span
-                                className="w-[2px] rounded-full bg-emerald-400"
-                                animate={audioStatus.isPlaying ? { height: ['8px', '3px', '12px', '5px', '8px'] } : { height: '5px' }}
-                                transition={{ duration: 0.52, repeat: Infinity, ease: 'easeInOut' }}
-                              />
-                              <motion.span
-                                className="w-[2px] rounded-full bg-emerald-400"
-                                animate={audioStatus.isPlaying ? { height: ['4px', '12px', '3px', '9px', '4px'] } : { height: '3px' }}
-                                transition={{ duration: 0.72, repeat: Infinity, ease: 'easeInOut' }}
-                              />
-                              <motion.span
-                                className="w-[2px] rounded-full bg-emerald-400"
-                                animate={audioStatus.isPlaying ? { height: ['10px', '4px', '11px', '2px', '10px'] } : { height: '4px' }}
-                                transition={{ duration: 0.48, repeat: Infinity, ease: 'easeInOut' }}
-                              />
-                            </div>
-
-                            {/* App / Stream Name / Song Title */}
-                            <div className="flex flex-col min-w-0 leading-none">
-                              <span
-                                className="text-[11px] font-semibold text-white/95 truncate tracking-tight max-w-[125px] group-hover/audio:text-emerald-300 transition-colors"
-                                title={audioStatus.title || audioStatus.activeApp || 'Music'}
-                              >
-                                {audioStatus.title || audioStatus.activeApp || 'Music'}
-                              </span>
-                              <span className="text-[8.5px] font-mono text-emerald-400/80 truncate mt-0.5">
-                                {audioStatus.isStreamingToMobile
-                                  ? '📱 To Phone'
-                                  : audioStatus.isPlaying
-                                  ? (audioStatus.title ? `♫ ${audioStatus.activeApp || 'Playing'}` : '♫ Now Playing')
-                                  : '⏸ Paused'}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Center: Playback Transport Controls (Prev, Play/Pause, Next) */}
-                          <div className="flex items-center gap-0.5 shrink-0 bg-white/[0.06] border border-white/[0.08] px-1 py-0.5 rounded-full">
-                            <button
-                              data-no-drag="true"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                connectionService.controlAudio('prev');
-                              }}
-                              className="p-1 rounded-full text-white/70 hover:text-white hover:bg-white/10 active:scale-90 transition-all cursor-pointer"
-                              title="Previous Track"
-                            >
-                              <SkipBack size={10} className="fill-current" />
-                            </button>
-
-                            <button
-                              data-no-drag="true"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                connectionService.controlAudio('play-pause');
-                              }}
-                              className="p-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black active:scale-90 transition-all cursor-pointer shadow-[0_0_8px_rgba(52,211,153,0.35)]"
-                              title={audioStatus.isPlaying ? 'Pause' : 'Play'}
-                            >
-                              {audioStatus.isPlaying ? (
-                                <Pause size={10} className="fill-current stroke-[2.5]" />
-                              ) : (
-                                <Play size={10} className="fill-current stroke-[2.5] ml-[0.5px]" />
-                              )}
-                            </button>
-
-                            <button
-                              data-no-drag="true"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                connectionService.controlAudio('next');
-                              }}
-                              className="p-1 rounded-full text-white/70 hover:text-white hover:bg-white/10 active:scale-90 transition-all cursor-pointer"
-                              title="Next Track"
-                            >
-                              <SkipForward size={10} className="fill-current" />
-                            </button>
-                          </div>
-
-                          {/* Right: Speaker Mute / Unmute Toggle */}
-                          <div className="flex items-center shrink-0">
-                            <button
-                              data-no-drag="true"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                connectionService.toggleSpeakerMute();
-                              }}
-                              className={`flex items-center gap-1 px-1.5 py-[3px] rounded-full text-[9.5px] font-mono font-medium transition-all active:scale-95 border cursor-pointer ${
-                                audioStatus.isSpeakerMuted
-                                  ? 'bg-rose-500/15 border-rose-500/35 text-rose-300 shadow-[0_0_8px_rgba(244,63,94,0.25)]'
-                                  : 'bg-white/5 border-white/10 text-white/70 hover:text-white hover:bg-white/10'
-                              }`}
-                              title={
-                                audioStatus.isSpeakerMuted
-                                  ? 'PC Speaker Muted • Click to Unmute'
-                                  : audioStatus.isStreamingToMobile
-                                  ? 'Mute PC Speaker (Audio plays on Phone)'
-                                  : 'Mute PC Speaker'
-                              }
-                            >
-                              {audioStatus.isSpeakerMuted ? (
-                                <>
-                                  <VolumeX size={11} className="text-rose-400 shrink-0" />
-                                  <span>Muted</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Volume2 size={11} className="text-emerald-400 shrink-0" />
-                                  <span>Mute</span>
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        </motion.div>
-                      ) : currentSession && currentSession.agent && currentSession.status === 'completed' ? (
-                        <motion.div
-                          key={`done-${currentSession.sessionId || currentSession.agent}-${currentSession.workspaceName || agentStatus?.workspaceName || ''}`}
-                          initial={{ opacity: 0, y: 2 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -2 }}
-                          transition={{ duration: 0.18, ease: 'easeOut' }}
-                          className="w-full flex flex-col justify-center min-w-0"
-                        >
-                          {/* Header Row: Agent Name + Project Badge */}
-                          <div className="flex items-center justify-between gap-1.5 w-full min-w-0 leading-none h-[18px]">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-[10px] font-semibold text-emerald-400 tracking-wide uppercase shrink-0 flex items-center gap-1">
-                                <Check size={9} className="stroke-[3]" />
-                                <span>{currentSession.name || 'Agent'}</span>
-                              </span>
-
-                              {(() => {
-                                const wsName = currentSession.workspaceName ||
-                                  (currentSession.workspace ? currentSession.workspace.split('/').filter(Boolean).pop() : '') ||
-                                  agentStatus?.workspaceName ||
-                                  'soko';
-                                const wsPath = currentSession.workspace || agentStatus?.workspace || wsName;
-                                return wsName && currentSessionTheme ? (
-                                  <span
-                                    className={`text-[9px] font-mono font-medium px-1.5 py-[1px] rounded border shrink-0 truncate max-w-[120px] transition-colors ${currentSessionTheme.bg} ${currentSessionTheme.text} ${currentSessionTheme.border}`}
-                                    title={`Project: ${wsName}\nPath: ${wsPath}`}
-                                  >
-                                    📁 {wsName}
-                                  </span>
-                                ) : null;
-                              })()}
-                            </div>
-
-                            <span className="text-[9.5px] font-mono text-emerald-400/90 font-medium shrink-0">Done ✓</span>
-                          </div>
-
-                          {/* Message Row */}
-                          <div className="flex items-center gap-1.5 w-full min-w-0 mt-0.5 h-[18px] overflow-hidden">
-                            <span
-                              className="text-[12px] text-white/95 font-medium tracking-tight truncate min-w-0 flex-1"
-                              title={currentSession.message || currentSession.taskSummary || currentSession.detail || 'Task completed successfully'}
-                            >
-                              {currentSession.message || currentSession.taskSummary || currentSession.detail || 'Task completed successfully'}
-                            </span>
-                          </div>
-                        </motion.div>
-                      ) : (
-                        <motion.div
-                          key="default-status-pill"
-                          initial={{ opacity: 0, y: 2 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -2 }}
-                          transition={{ duration: 0.18, ease: 'easeOut' }}
-                          className="w-full min-w-0 flex items-center justify-center"
-                        >
-                          <span className="text-[12px] text-linear-text-primary font-medium tracking-tight whitespace-nowrap truncate max-w-[280px] transition-colors duration-150">
-                            {dynamicStatusText}
-                          </span>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                )}
-              </motion.div>
-            )}
-
-            {mode === 'notification' && activeNotification && (
-              <IslandErrorBoundary name="NotificationBanner">
-                <NotificationBanner
-                  key={activeNotification.id}
-                  notification={activeNotification}
-                  hidePreview={!preferences.messagePreviews && !activeNotification.isAgentDone && !activeNotification.isTaskDone}
-                  onDismiss={() => {
-                    showNextNotification();
-                  }}
-                />
-              </IslandErrorBoundary>
-            )}
-
-            {mode === 'cli' && activeCli && (
-              <IslandErrorBoundary name="CliStatusWidget">
-                <CliStatusWidget
-                  key="cli"
-                  status={activeCli}
-                  onCancel={() => {
-                    setMode('compact');
-                    setMood('idle');
-                  }}
-                />
-              </IslandErrorBoundary>
-            )}
-
-            {mode === 'transfer' && activeTransfer && (
-              <IslandErrorBoundary name="TransferProgress">
-                <TransferProgress
-                  key="transfer"
-                  transfer={activeTransfer}
-                  onCancel={() => {
-                    connectionService.stopTransferSimulation();
-                    connectionService.cancelTransfer(activeTransfer.id, activeTransfer.filename);
-                    setActiveTransfer({
-                      ...activeTransfer,
-                      status: 'cancelled',
-                    });
-                    setMood('error');
-                    setTimeout(() => {
-                      setActiveTransfer(null);
-                      setMode('compact');
-                      setMood('idle');
-                    }, 2500);
-                  }}
-                  onRetry={() => {
-                    connectionService.retryTransfer(activeTransfer.id, activeTransfer.filename);
-                    setMood('working');
-                  }}
-                  onDismiss={() => {
-                    setActiveTransfer(null);
-                    setMode('compact');
-                    setMood('idle');
-                  }}
-                />
-              </IslandErrorBoundary>
-            )}
-
-            {mode === 'pairing' && pendingPair && (
-              <motion.div
-                key="pairing"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-                className="flex items-center justify-between w-full select-none"
-              >
-                <div className="flex flex-col min-w-0 pr-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 font-mono">
-                      Link Request
-                    </span>
-                    <span className="text-white/30">•</span>
-                    <span className="text-xs font-semibold text-white truncate max-w-[150px]">
-                      {pendingPair.deviceName}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-linear-text-secondary font-mono flex items-center gap-1.5 mt-0.5">
-                    <span>PIN:</span>
-                    <span className="text-emerald-400 font-bold bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 rounded">
-                      {pendingPair.pin}
-                    </span>
-                    <span className="text-white/40 truncate text-[10px]">({pendingPair.model})</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0" data-no-drag="true">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      connectionService.approvePairing(pendingPair.deviceId, false);
-                      setPendingPair(null);
-                      setMode('compact');
-                      setMood('idle');
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 text-xs font-medium active:scale-95 transition-all"
-                    title="Reject device connection"
-                  >
-                    Deny
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      connectionService.approvePairing(pendingPair.deviceId, true);
-                      setPendingPair(null);
-                      setMode('compact');
-                      setMood('happy');
-                    }}
-                    className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-semibold shadow-[0_0_12px_rgba(52,211,153,0.4)] active:scale-95 transition-all"
-                    title="Approve device connection"
-                  >
-                    Approve
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                          Approve
+                        </button>
+                      </div>
+                    </motion.div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </motion.div>
-      )}
-    </AnimatePresence>
-  </div>
-  </motion.div>
 
-      {/* Floating Connection Popover */}
-      <AnimatePresence>
-        {isConnectionPopoverOpen && (
-          <IslandErrorBoundary name="ConnectionPopover">
-            <ConnectionPopover
-              status={connectionStatus}
-              device={pairedDevice}
-              sasPin={sasPin}
-              onDisconnect={() => connectionService.disconnectDevice()}
-              onRegeneratePin={() => setSasPin(connectionService.regeneratePin())}
-              onOpenSettings={(tab) => {
-                setIsConnectionPopoverOpen(false);
-                onOpenSettings(tab);
-              }}
-              onClose={() => setIsConnectionPopoverOpen(false)}
-              onSendFile={handleTriggerSendFile}
-            />
-          </IslandErrorBoundary>
-        )}
-      </AnimatePresence>
-    </div>
+        {/* Floating Connection Popover */}
+        <AnimatePresence>
+          {isConnectionPopoverOpen && (
+            <IslandErrorBoundary name="ConnectionPopover">
+              <ConnectionPopover
+                status={connectionStatus}
+                device={pairedDevice}
+                sasPin={sasPin}
+                agentActivity={agentStatus && currentSession ? { ...agentStatus, ...currentSession } : agentStatus}
+                onFocusSession={(id) => {
+                  const index = agentStatus?.activeSessions?.findIndex((session) => session.sessionId === id);
+                  if (index != null && index >= 0) {
+                    setActiveSessionIndex(index);
+                    setCompletedTaskNotice(null);
+                  }
+                }}
+                onDisconnect={() => connectionService.disconnectDevice()}
+                onRegeneratePin={() => setSasPin(connectionService.regeneratePin())}
+                onOpenSettings={(tab) => {
+                  setIsConnectionPopoverOpen(false);
+                  onOpenSettings(tab);
+                }}
+                onClose={() => setIsConnectionPopoverOpen(false)}
+                onSendFile={handleTriggerSendFile}
+              />
+            </IslandErrorBoundary>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   );
 };

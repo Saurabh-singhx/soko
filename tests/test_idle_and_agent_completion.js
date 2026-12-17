@@ -348,7 +348,7 @@ function runIdleModeAndAgentCompletionTests() {
     const compSrc = fs.readFileSync(compPath, 'utf8');
 
     assert(compSrc.includes('px-4 pt-2.5 pb-3.5 rounded-[24px]'), 'Notification pill must have pb-3.5 bottom padding');
-    assert(compSrc.includes("min-h-[72px] max-h-[min(75vh,520px)]"), 'Notification pill must have min-h-[72px]');
+    assert(compSrc.includes("min-h-[72px] max-h-[300px]"), 'Notification pill must fit the 320px Electron window with 20px clearance, independent of its previous height');
     assert(compSrc.includes('ResizeObserver'), 'DynamicIsland must have ResizeObserver to measure real notification DOM height');
   });
 

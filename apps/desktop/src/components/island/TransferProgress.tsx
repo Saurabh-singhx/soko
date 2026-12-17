@@ -12,7 +12,7 @@ interface TransferProgressProps {
 }
 
 /**
- * Linear-styled High-Speed File Download Progress Widget.
+ * File transfer progress and controls.
  *
  * Supports live transfer telemetry, real-time cancellation,
  * failure handling with cleanup notice, and instant retry.
@@ -51,7 +51,7 @@ export const TransferProgress: React.FC<TransferProgressProps> = ({
                 ? 'text-linear-amber'
                 : isFailed
                 ? 'text-linear-red'
-                : 'text-linear-brand'
+                : 'text-emerald-300'
             }`}
           />
           <span className="font-medium text-linear-text-primary tracking-tight truncate max-w-[140px]">
@@ -175,7 +175,7 @@ export const TransferProgress: React.FC<TransferProgressProps> = ({
               ? 'bg-linear-amber'
               : isFailed
               ? 'bg-linear-red'
-              : 'bg-linear-brand'
+              : 'bg-emerald-300'
           }`}
           initial={{ width: 0 }}
           animate={{
@@ -186,7 +186,7 @@ export const TransferProgress: React.FC<TransferProgressProps> = ({
       </div>
 
       {/* Stats Bottom Bar */}
-      <div className="flex justify-between text-[9px] text-linear-text-tertiary font-mono">
+      <div className="flex justify-between text-[11px] text-slate-300 font-mono">
         <span className="min-w-0 truncate" title={transfer.error || undefined}>
           {isCancelled
             ? 'Partial buffer deleted • Cleaned up'

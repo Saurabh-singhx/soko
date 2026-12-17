@@ -249,7 +249,8 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
   const [rightEarTwitch, setRightEarTwitch] = useState(false);
   const [spinAngle, setSpinAngle] = useState(0);
   const lastNotificationReactionRef = useRef(0);
-  const [isSleeping, setIsSleeping] = useState(false);
+  const [sleepTimerElapsed, setIsSleeping] = useState(false);
+  const isSleeping = isIdleMascotOnly || sleepTimerElapsed;
   const [microSaccade, setMicroSaccade] = useState({ x: 0, y: 0 });
 
   const microSaccadeRafRef = useRef<number | null>(null);
@@ -264,11 +265,9 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
   const musicGradientId = `${svgIdPrefix}-music-eq`;
 
   // Dynamic Connection Eye Color State Machine:
-  // Disconnected -> #EF4444 (red)
+  // An unpaired desktop can still run local agents and media.
   // Just connected -> #10B981 (green) for 4.5s -> #FFFFFF (normal white)
-  const [eyeColor, setEyeColor] = useState<string>(() => {
-    return connectionStatus === 'connected' ? '#FFFFFF' : '#EF4444';
-  });
+  const [eyeColor, setEyeColor] = useState('#FFFFFF');
 
   // Agent-driven eye color & animation state
   const isAgentActive = Boolean(
@@ -287,7 +286,7 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
 
   // Resolve effective eye color across all system triggers
   let computedColor = eyeColor;
-  if (isOnline === false || connectionStatus === 'disconnected' || mood === 'alert') {
+  if (isOnline === false || mood === 'alert') {
     computedColor = '#EF4444';
   } else if (isDragging) {
     computedColor = '#FB923C';
@@ -358,16 +357,12 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
         greenTimerRef.current = setTimeout(() => {
           setEyeColor('#FFFFFF');
         }, 4500);
-      } else {
-        // Already connected
-        setEyeColor((prev) => (prev === '#EF4444' ? '#FFFFFF' : prev));
       }
     } else if (connectionStatus === 'discovered') {
       // Discovered available nearby Wi-Fi device awaiting pairing -> turn Electric Cyan!
       setEyeColor('#38BDF8');
     } else {
-      // Disconnected, scanning, or connecting -> turn RED!
-      setEyeColor('#EF4444');
+      setEyeColor('#FFFFFF');
     }
 
     prevStatusRef.current = connectionStatus;
@@ -1839,6 +1834,7 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
                     transition={lidSpring}
                   >
                     <motion.rect
+                      initial={false}
                       x={LEFT_EYE_X}
                       y={currentLeftTopY}
                       rx={EYE_RX}
@@ -1877,6 +1873,7 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
                     transition={lidSpring}
                   >
                     <motion.rect
+                      initial={false}
                       x={RIGHT_EYE_X}
                       y={currentRightTopY}
                       rx={currentRightRx}

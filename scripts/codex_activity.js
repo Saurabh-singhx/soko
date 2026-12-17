@@ -1,7 +1,8 @@
 const fs = require('fs');
 
-// Read back to the current turn boundary. Codex tool output can be much larger
-// than a fixed tail buffer, so the prompt may be hundreds of kilobytes back.
+// Read back to the current turn boundary, and far enough to include the
+// latest token usage record when a new turn just started. Codex tool output
+// can be much larger than a fixed tail buffer.
 function readCodexActivityTail(file, size) {
   const fd = fs.openSync(file, 'r');
   try {
@@ -11,7 +12,10 @@ function readCodexActivityTail(file, size) {
       const buffer = Buffer.alloc(length);
       fs.readSync(fd, buffer, 0, length, size - length);
       raw = buffer.toString('utf8');
-      if (length === size || /"type"\s*:\s*"(?:task|turn)_started"/.test(raw) || length >= 8 * 1024 * 1024) {
+      const hasTurnStart = /"type"\s*:\s*"(?:task|turn)_started"/.test(raw);
+      const hasTokenUsage = /"(?:total_token_usage|thread_token_usage)"\s*:/.test(raw)
+        || /"type"\s*:\s*"token_count"[\s\S]*?"total_tokens"\s*:\s*\d+/.test(raw);
+      if (length === size || (hasTurnStart && hasTokenUsage) || length >= 8 * 1024 * 1024) {
         return raw;
       }
       length = Math.min(size, length * 2);
@@ -19,6 +23,31 @@ function readCodexActivityTail(file, size) {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function extractCodexTotalTokens(item, currentTokens) {
+  const payload = item?.payload;
+  if (!payload) return null;
+
+  const cumulative = payload.info?.total_token_usage || payload.thread_token_usage;
+  if (cumulative) {
+    if (Number.isFinite(cumulative.total_tokens)) return cumulative.total_tokens;
+    if (Number.isFinite(cumulative.input_tokens) || Number.isFinite(cumulative.output_tokens)) {
+      return (cumulative.input_tokens || 0) + (cumulative.output_tokens || 0) + (cumulative.reasoning_output_tokens || 0);
+    }
+  }
+
+  if (item.type === 'token_count' || payload.type === 'token_count') {
+    const fallback = payload.info?.last_token_usage || payload.usage;
+    if (Number.isFinite(fallback?.total_tokens)) return fallback.total_tokens;
+  }
+
+  if (item.type === 'token_usage_record' && currentTokens === 0) {
+    const turnOrReq = payload.turn_token_usage || payload.usage;
+    if (Number.isFinite(turnOrReq?.total_tokens)) return turnOrReq.total_tokens;
+  }
+
+  return null;
 }
 
 // Extract the current turn from the recent tail of a Codex rollout JSONL file.
@@ -54,8 +83,8 @@ function parseCodexActivity(raw) {
 
   for (const item of records) {
     if (typeof item.payload?.cwd === 'string') cwd = item.payload.cwd;
-    const usage = item.payload?.info?.total_token_usage?.total_tokens || item.payload?.usage?.total_tokens;
-    if (Number.isFinite(usage)) tokensUsed = usage;
+    const usage = extractCodexTotalTokens(item, tokensUsed);
+    if (Number.isFinite(usage) && (usage > 0 || tokensUsed === 0)) tokensUsed = usage;
   }
 
   for (const item of turn) {

@@ -489,11 +489,18 @@ class AgentSessionManager {
       fs.readSync(fd, head, 0, headSize, 0);
       const tail = Buffer.alloc(tailSize);
       if (tailSize) fs.readSync(fd, tail, 0, tailSize, stat.size - tailSize);
-      const lines = `${head.toString('utf8')}\n${tail.toString('utf8')}`.split('\n').filter(Boolean);
-      const records = [];
-      for (const line of lines) {
-        try { records.push(JSON.parse(line)); } catch {}
-      }
+      const headLines = head.toString('utf8').split('\n').filter(Boolean);
+      const tailLines = tail.toString('utf8').split('\n').filter(Boolean);
+      const parseRecords = (rawLines) => {
+        const out = [];
+        for (const line of rawLines) {
+          try { out.push(JSON.parse(line)); } catch {}
+        }
+        return out;
+      };
+      const headRecords = parseRecords(headLines);
+      const tailRecords = parseRecords(tailLines);
+      const records = [...headRecords, ...tailRecords];
       let sessionId = '';
       let workspace = '';
       let taskSummary = '';
@@ -502,10 +509,33 @@ class AgentSessionManager {
       let parentSessionId = null;
       let isSubagent = false;
       let tokensUsed;
+      let tailTokensUsed;
       let isComplete = false;
       let model;
 
-      for (const item of records) {
+      const extractCodexTokens = (item, current) => {
+        const p = item.payload || item.data || {};
+        if (item.type === 'token_count' || (item.type === 'event_msg' && p.type === 'token_count')) {
+          const u = p.info?.total_token_usage || p.info?.last_token_usage || p.usage || {};
+          if (Number.isFinite(u.total_tokens)) return u.total_tokens;
+          if (Number.isFinite(u.input_tokens) || Number.isFinite(u.output_tokens)) {
+            return (u.input_tokens || 0) + (u.output_tokens || 0) + (u.reasoning_output_tokens || 0);
+          }
+        }
+        if (item.type === 'token_usage_record') {
+          const u = p.thread_token_usage;
+          if (Number.isFinite(u?.total_tokens)) return u.total_tokens;
+          if (!current) {
+            const req = p.turn_token_usage || p.usage;
+            if (Number.isFinite(req?.total_tokens)) return req.total_tokens;
+          }
+        }
+        return undefined;
+      };
+
+      for (let i = 0; i < records.length; i++) {
+        const item = records[i];
+        const inTail = i >= headRecords.length;
         const payload = item.payload || item.data || {};
         const message = item.message || payload.message || {};
         const content = message.content || payload.content || item.content;
@@ -524,9 +554,10 @@ class AgentSessionManager {
             parentSessionId = payload.parent_session_id || payload.parentSessionId;
             isSubagent = true;
           }
-          if (item.type === 'token_count' || (item.type === 'event_msg' && payload.type === 'token_count')) {
-            const usage = payload.info?.total_token_usage || payload.usage || {};
-            if (Number.isFinite(usage.total_tokens)) tokensUsed = usage.total_tokens;
+          const codexTokens = extractCodexTokens(item, tokensUsed);
+          if (Number.isFinite(codexTokens) && (codexTokens > 0 || !tokensUsed)) {
+            tokensUsed = codexTokens;
+            if (inTail) tailTokensUsed = codexTokens;
           }
           if (item.type === 'response_item') {
             const body = Array.isArray(content) ? content.map((part) => part.text || '').join('\n') : String(content || '');
@@ -572,6 +603,28 @@ class AgentSessionManager {
             if (tool) detail = tool.name || 'Tool action';
             else if (body.trim()) detail = body.trim().split('\n')[0].slice(0, 160);
           }
+        }
+      }
+      if (provider === 'codex' && tailTokensUsed === undefined && stat.size > headSize + tailSize) {
+        const minOffset = Math.max(headSize, stat.size - 8 * 1024 * 1024);
+        let cursor = stat.size - tailSize;
+        const step = 512 * 1024;
+        while (cursor > minOffset) {
+          const readStart = Math.max(minOffset, cursor - step);
+          const readLen = cursor - readStart;
+          const chunk = Buffer.alloc(readLen);
+          fs.readSync(fd, chunk, 0, readLen, readStart);
+          const chunkRecords = parseRecords(chunk.toString('utf8').split('\n').filter(Boolean));
+          let found;
+          for (const item of chunkRecords) {
+            const val = extractCodexTokens(item, found || tokensUsed || 0);
+            if (Number.isFinite(val) && (val > 0 || !found)) found = val;
+          }
+          if (Number.isFinite(found)) {
+            tokensUsed = found;
+            break;
+          }
+          cursor = readStart;
         }
       }
       const data = { sessionId, workspace, taskSummary, detail, role, parentSessionId, isSubagent, tokensUsed, isComplete, model };
