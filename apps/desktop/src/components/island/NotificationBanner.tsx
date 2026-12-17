@@ -25,7 +25,7 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
   const [copied, setCopied] = React.useState(false);
   const brand = getAppBrandInfo(notification.appName, notification.packageName);
 
-  const handleCopyText = (e: React.MouseEvent) => {
+  const handleCopyText = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (hidePreview) return;
     const selection = window.getSelection()?.toString().trim();
@@ -33,19 +33,23 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
       ? selection
       : `${notification.title}: ${notification.body}`;
 
-    navigator.clipboard.writeText(textToCopy);
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+    } catch {
+      // A denied clipboard request must not display the copied confirmation.
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.97, y: 4, filter: 'blur(4px)' }}
-      animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+      initial={{ opacity: 0, scale: 0.97, y: 4 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{
         opacity: 0,
         scale: 0.96,
-        filter: 'blur(3px)',
         transition: { duration: 0.16, ease: [0.32, 0, 0.67, 0] },
       }}
       transition={{

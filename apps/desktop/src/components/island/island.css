@@ -1,0 +1,110 @@
+.island-shell {
+  background: linear-gradient(170deg, #191e27fa, #090c12fa 74%);
+  box-shadow: inset 0 1px #ffffff17, inset 0 -1px #0008, 0 1px 2px #0003;
+  transition: border-color 180ms ease;
+  color: #f8faff;
+}
+.island-shell::before, .island-light, .island-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.island-shell::before {
+  content: '';
+  background: var(--character-bg);
+  opacity: .48;
+}
+.island-light {
+  background: var(--accent);
+  mask-image: radial-gradient(ellipse 100px 80px at 34px 50%, black, transparent);
+  opacity: .23;
+  transition: background-color .32s, opacity .25s;
+}
+.island-shell:hover .island-light { opacity: .36 }
+.island-grip {
+  position: absolute;
+  top: 3px;
+  height: 2px;
+  width: 24px;
+  background: #ffffff30;
+  border-radius: 4px;
+  transition: width .25s, background-color .2s;
+}
+.island-shell:hover .island-grip { width: 38px; background: #ffffff68 }
+.island-mascot {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  transition: width .25s, height .25s;
+}
+[data-scene="sleep"] .island-mascot { width: 56px; height: 56px }
+[data-scene="notification"] .island-mascot { width: auto; height: auto }
+.island-body { margin-left: 11px; transform-origin: left center }
+.soko-island button:focus-visible { outline: 2px solid #87fbd7; outline-offset: 1px }
+.island-chevron, .island-player button, .island-switch, .island-tokens {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 99px;
+  background: #ffffff0b;
+  box-shadow: inset 0 0 0 1px #ffffff10;
+  transition: transform .2s, background-color .2s, color .2s;
+}
+.island-chevron { color: #bcc6d4; width: 28px; height: 28px; transition: transform .32s cubic-bezier(.2,.9,.3,1.25), background-color .2s }
+.island-shell:hover .island-chevron, .island-player button:hover, .island-switch:hover, .island-tokens:hover { background: #ffffff22; color: white }
+[data-open="true"] .island-chevron { transform: rotate(180deg); color: #63efc0 }
+.island-signal, .island-wave, .island-player { display: flex; align-items: center; gap: 2px }
+.island-signal i {
+  width: 3px;
+  background: radial-gradient(circle at center 1.5px, var(--accent) 1.2px, transparent 1.55px) 0 0 / 3px 4px;
+  opacity: .55;
+}
+.island-signal[data-live="true"] i { animation: island-glint 3.8s ease-in-out infinite }
+.island-shell:hover .island-signal i { animation: island-bloom .42s ease-out both }
+.island-player { gap: 4px }
+.island-player button { width: 30px; height: 30px; color: #dee6ee; background: transparent; box-shadow: none }
+.island-player button[data-control="play-pause"] { background: #63efc0; color: #071511; width: 34px; height: 34px }
+.island-player button[data-control="mute"] { background: #ffffff12; margin-left: 4px }
+.island-player button:active, .island-switch:active, .island-tokens:active { transform: scale(.89) }
+.island-wave { margin-right: 6px; color: #63efc0 }
+.island-wave i { width: 2px; background: currentColor; border-radius: 3px; transform: scaleY(.3) }
+.island-wave[data-playing="true"] i { animation: island-wave .62s ease-in-out infinite alternate }
+.island-task { font-size: 13px; line-height: 18px; display: grid; gap: 2px; color: var(--accent) }
+.island-task svg { flex-shrink: 0 }
+.island-workspace, .island-switch, .island-tokens {
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.island-workspace { min-width: 0; border-radius: 6px }
+.island-switch { color: #d4e7fa; padding: 3px 10px }
+.island-sweep { background: linear-gradient(110deg, transparent 33%, #63efc023 50%, transparent 67%); animation: island-sweep .72s ease-out both }
+.island-check { animation: island-pop .42s .06s both }
+.island-spin { animation: island-spin 1.5s linear infinite }
+.island-roll { animation: island-roll .26s cubic-bezier(.2,.85,.25,1) both }
+@keyframes island-roll { from { transform: translateY(5px); opacity: 0 } }
+@keyframes island-pop { from { transform: scale(.4) rotate(-25deg) } 60% { transform: scale(1.24) } }
+@keyframes island-wave { to { transform: scaleY(1) } }
+@keyframes island-glint { 0%, 40%, 100% { opacity: .5 } 16% { opacity: 1 } }
+@keyframes island-bloom { 50% { transform: scaleY(1.45) } to { opacity: 1 } }
+@keyframes island-spin { to { transform: rotate(360deg) } }
+@keyframes island-sweep { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
+@media (prefers-reduced-motion: reduce) {
+  .soko-island *, .soko-island *::before, .soko-island *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .island-sweep { display: none }
+}
+.island-mascot:focus:not(:focus-visible) { outline: none }
+.island-shell [role="progressbar"] > div { position: relative; overflow: hidden }
+.island-shell [role="progressbar"]:not([aria-valuenow="100"])[aria-valuenow] > div::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, #fff9 50%, transparent 70%);
+  animation: island-sweep 1.55s ease-in-out infinite;
+}
