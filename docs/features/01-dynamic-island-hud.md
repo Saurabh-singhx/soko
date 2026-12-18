@@ -13,7 +13,7 @@
    - **Notification Mode**: (Width: ~380px, Height: ~84px) Expands downward and outward with sender name, message body, app icon, and dismiss/action buttons.
    - **CLI Mode**: (Width: ~420px, Height: ~120px) Shows the active command (e.g., `agy status`), animated terminal spinner, and live stdout tail.
    - **Transfer Mode**: (Width: ~340px, Height: ~76px) Shows filename, transfer rate, progress bar, and completion checkmark.
-   - **Audio Streaming Mode**: (Width: ~360px, Height: ~68px) Shows animated equalizer soundwaves, active phone listener count, and source audio telemetry when streaming PC sound to mobile.
+   - **Now playing** shows the track, player, available transport controls and speaker mute during playback. Pause, stop or closing the player returns the island to its normal activity. Open **Quick settings** to resume a paused session.
 4. **Click-Through Transparency**: Transparent margins around the compact pill must **not block mouse clicks** directed at native browser tabs or window titlebars directly behind them.
 5. **Cross-Platform Compatibility**: Must run natively on Windows 10/11 and Linux (both X11 and Wayland compositors).
 
@@ -41,11 +41,44 @@
 ### Attempt 4: Dynamic IPC Bounds Tracking & Debounced Feedback Loop (Production Architecture)
 - **Concept**: Use Electron + React 18 with explicit IPC window bounds tracking (`win.setBounds({ x, y, width, height })`), coupled with a 60ms `ResizeObserver` debounce and React 18 `startTransition` rendering.
 - **Why it Succeeded**:
-  - **Zero Click Deadzones**: The native OS window strictly tracks the physical pixel bounding box of the island DOM element. When in compact pill mode, clicks directly to the left, right, or below pass directly through to underlying browser tabs and IDE titlebars.
+  - **Quick Settings** releases the space below the island when the panel finishes closing. See the [regression check](#quick-settings-close-animation-and-blocked-clicks).
   - **Feedback-Loop Elimination**: DOM resizing observed by `ResizeObserver` is debounced by 60ms, permanently breaking the recursive feedback loop (`ResizeObserver` ➔ `setState` ➔ `win.setBounds` ➔ `ResizeObserver`).
   - **Micro-Stutter Free Compositing**: Framer Motion `popLayout` transitions combined with CSS `willChange: 'transform, opacity, width, height'` and `backfaceVisibility: 'hidden'` eliminate rendering judder during rapid telemetry updates.
   - **Clean Termination & Single-Instance Safety**: Implemented `forceQuitApp()` to gracefully kill child bridge processes, clean up system tray icons, tear down window instances, and release single-instance mutex locks on `SIGINT`/`SIGTERM` or in-app Quit.
   - **Linux Ubuntu 24.04+ Compatibility**: Added automatic detection for unprivileged user namespaces in `run-desktop.sh`, injecting `--no-sandbox` if `chrome-sandbox` lacks root SUID.
+
+### Quick Settings close animation and blocked clicks
+
+**Bug report**
+
+When I open or close Quick Settings, the island sometimes jumps sideways for a frame. The panel can also flash just before it disappears. My first click in the area it covered sometimes fails to reach the app underneath.
+
+**Steps to reproduce**
+
+1. Put a window with a clickable control directly below the compact island.
+2. Click the island to open Soko Hub, then choose **Quick settings**. Watch the small line at the top of the island against a stationary point on the desktop.
+3. Close the panel with **X**. As soon as it disappears, click the control underneath.
+4. Repeat by clicking the island again, pressing **Escape**, and switching focus. Also close and reopen the panel quickly.
+
+**Pass criteria**
+
+The panel fades out once without flashing or squeezing its contents. The island stays centered. The first click below or beside the compact island reaches the underlying window. The island still responds to clicks, and reopening it during the animation leaves the new panel open. With reduced motion enabled, closing skips the animation.
+
+**Cause and fix**
+
+The desktop could display the old frame at the new window position while Electron resized the window. Switching between widths of 252 and 380 pixels shifted the old frame by 64 pixels at 100% scale. A test that only checked the center inside the window missed this jump.
+
+On X11, XWayland and Windows, Soko keeps the native window in place while opening and closing the Hub. It changes the area that can draw and receive clicks with the animated content. When the panel exits, the clickable area contracts immediately. CSS keeps the panel transparent until it unmounts. On native Wayland or when window shaping fails, Soko uses ordinary window resizing and retries a missed resize once.
+
+**Automated check**
+
+On Linux with Xvfb, xauth and xdotool installed, run the following from the repository root. The test checks the screen position and native window geometry on a private virtual display. A second Electron window verifies where clicks land. The last case simulates an unsupported window shape and a dropped resize request.
+
+```sh
+npm run build:desktop
+node tests/test_hub_close.cjs
+SOKO_TEST_REDUCED=1 node tests/test_hub_close.cjs
+```
 
 ---
 
@@ -115,3 +148,15 @@ To make the bot original and visually engaging rather than a generic flat smiley
 
 > [!NOTE]
 > The signature Dynamic Island and living mascot are engineered exclusively for the **Desktop HUD**. For an in-depth technical analysis on why mobile floating window overlays fail on Android & OnePlus OxygenOS, see [09-mobile-dynamic-island-fluid-cloud.md](09-mobile-dynamic-island-fluid-cloud.md).
+
+
+### Linux playback checks
+
+The bridge uses `busctl` on the desktop session bus to read and control MPRIS players. With `dbus-monitor` installed, state and track changes arrive as signals. A periodic refresh covers missed signals. Firefox needs media key handling enabled and the site must expose the corresponding actions. Without a media session, PipeWire or PulseAudio can still indicate running audio. In that case Soko offers speaker mute only.
+
+1. Play a long track in Firefox. Verify the island shows Firefox and the current title. Check Next and Previous on a site with a playlist.
+2. Pause in Firefox, then resume and pause on the island. Each pause should remove the waveform, music eyes and transport buttons immediately. Use **Quick settings** to resume. Close the tab and check that Resume disappears.
+3. Start a second MPRIS player while Firefox is playing. Pause from the island. The newer player should pause and the island should switch back to Firefox. A stale button press must never reach the new player.
+4. With reduced motion enabled, verify that the bars stay still during playback and disappear on pause. They illustrate playback state without sampling system audio.
+
+Run `npm run test:audio` for the bridge checks and `xvfb-run -a node tests/test_island_renderer.cjs` for Electron. Repeat the renderer check with `SOKO_TEST_REDUCED=1`.

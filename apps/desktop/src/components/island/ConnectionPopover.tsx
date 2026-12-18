@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, useIsPresent, useReducedMotion } from 'framer-motion';
 import {
   Smartphone,
   Wifi,
@@ -19,6 +19,7 @@ import {
   FolderOpen,
   Sparkles,
   Headphones,
+  Play,
   ArrowLeft,
   CheckCircle2,
   ArrowUpRight,
@@ -26,13 +27,17 @@ import {
   AlertTriangle,
   QrCode,
 } from 'lucide-react';
-import { ConnectionStatus, PairedDevice, DiscoveredDevice, AiTokenSummary, AgentActivityStatus, FileTransferStatus } from '../../types/index.ts';
+import { AudioStreamStatus, ConnectionStatus, PairedDevice, DiscoveredDevice, AiTokenSummary, AgentActivityStatus, FileTransferStatus } from '../../types/index.ts';
 import { connectionService } from '../../services/connection.ts';
 import { getAgentProjectTheme } from '../../utils/agentTheme.ts';
 import './ConnectionPopover.css';
 import { UniversalQrCard } from './pairing/index.ts';
 
 interface ConnectionPopoverProps {
+  audioStatus: AudioStreamStatus;
+  mediaPending: boolean;
+  mediaError: boolean;
+  onResume: () => void;
   status: ConnectionStatus;
   device: PairedDevice | null;
   sasPin: string;
@@ -45,6 +50,8 @@ interface ConnectionPopoverProps {
   onSendFile?: () => void;
 }
 
+export const HUB_EXIT_SECONDS = 0.16;
+
 const views = [
   { id: 'activity', label: 'Activity' },
   { id: 'quick', label: 'Quick settings' },
@@ -52,6 +59,10 @@ const views = [
 ] as const;
 
 export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
+  audioStatus,
+  mediaPending,
+  mediaError,
+  onResume,
   status,
   device,
   sasPin,
@@ -82,6 +93,12 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
   const [showQrModal, setShowQrModal] = useState(false);
   const [activeView, setActiveView] = useState<typeof views[number]['id']>('activity');
   const reduceMotion = useReducedMotion();
+  const isPresent = useIsPresent();
+  const hubRef = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    // AnimatePresence keeps the controls mounted while they fade out.
+    if (hubRef.current) hubRef.current.inert = !isPresent;
+  }, [isPresent]);
   const [bridgeOnline, setBridgeOnline] = useState(() => connectionService.isBridgeOnline());
   const [localIps, setLocalIps] = useState<string[]>(() => connectionService.getLocalIps());
 
@@ -274,13 +291,17 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
 
   return (
     <motion.div
+      ref={hubRef}
       role="region"
       aria-label="Soko Hub"
-      initial={reduceMotion ? false : { opacity: 0, y: -16, scale: 0.87 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.92, transition: { duration: 0.14 } }}
+      initial={reduceMotion ? false : { y: -16, scale: 0.87 }}
+      animate={{ y: 0, scale: 1 }}
+      exit={reduceMotion ? { y: 0, transition: { duration: 0 } } : {
+        y: -8, scale: 0.96,
+        transition: { type: 'tween', duration: HUB_EXIT_SECONDS, ease: [0.4, 0, 0.7, 1] },
+      }}
       transition={reduceMotion ? { duration: 0 } : {
-        type: 'spring', stiffness: 445, damping: 31, mass: 0.82, opacity: { duration: 0.13 },
+        type: 'spring', stiffness: 445, damping: 31, mass: 0.82,
       }}
       onClick={(e) => e.stopPropagation()}
       data-no-drag="true"
@@ -915,6 +936,20 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
         <section aria-labelledby="quick-actions-title">
           <h3 id="quick-actions-title" className="mb-2 text-xs font-semibold text-white">Desktop tools</h3>
           <div className="grid grid-cols-2 gap-2">
+            {audioStatus.playbackStatus === 'paused' && audioStatus.canPlay && (
+              <button
+                type="button"
+                data-control="resume"
+                disabled={mediaPending}
+                onClick={onResume}
+                className="col-span-2 flex min-h-11 items-center gap-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 px-3 text-emerald-200 border border-emerald-500/30 active:scale-[0.98] transition-[background-color,transform] duration-150 text-[11px] font-semibold disabled:opacity-60"
+              >
+                <Play size={15} fill="currentColor" aria-hidden="true" />
+                <span className="truncate" role="status">
+                  {mediaError ? 'Could not resume playback' : `Resume ${audioStatus.title || audioStatus.activeApp || 'playback'}`}
+                </span>
+              </button>
+            )}
             {isConnected && <button
               type="button"
               onClick={() => {

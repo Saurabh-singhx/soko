@@ -63,12 +63,14 @@
 .island-shell:hover .island-signal i { animation: island-bloom .42s ease-out both }
 .island-player { gap: 4px }
 .island-player button { width: 30px; height: 30px; color: #dee6ee; background: transparent; box-shadow: none }
-.island-player button[data-control="play-pause"] { background: #63efc0; color: #071511; width: 34px; height: 34px }
+.island-player button[data-control="pause"] { background: #63efc0; color: #071511; width: 34px; height: 34px }
 .island-player button[data-control="mute"] { background: #ffffff12; margin-left: 4px }
+.island-player button:disabled { opacity: .55; cursor: wait }
 .island-player button:active, .island-switch:active, .island-tokens:active { transform: scale(.89) }
 .island-wave { margin-right: 6px; color: #63efc0 }
 .island-wave i { width: 2px; background: currentColor; border-radius: 3px; transform: scaleY(.3) }
-.island-wave[data-playing="true"] i { animation: island-wave .62s ease-in-out infinite alternate }
+.soko-music-bar { transform-box: fill-box; transform-origin: center bottom }
+.soko-music-bar, .island-wave[data-playing="true"] i { animation: island-wave 1.48s ease-in-out infinite }
 .island-task { font-size: 13px; line-height: 18px; display: grid; gap: 2px; color: var(--accent) }
 .island-task svg { flex-shrink: 0 }
 .island-workspace, .island-switch, .island-tokens {
@@ -87,7 +89,14 @@
 .island-roll { animation: island-roll .26s cubic-bezier(.2,.85,.25,1) both }
 @keyframes island-roll { from { transform: translateY(5px); opacity: 0 } }
 @keyframes island-pop { from { transform: scale(.4) rotate(-25deg) } 60% { transform: scale(1.24) } }
-@keyframes island-wave { to { transform: scaleY(1) } }
+@keyframes island-wave {
+  0%, 100% { transform: scaleY(.32) }
+  12% { transform: scaleY(1) }
+  32% { transform: scaleY(.46) }
+  43% { transform: scaleY(.73) }
+  62% { transform: scaleY(.24) }
+  77% { transform: scaleY(.88) }
+}
 @keyframes island-glint { 0%, 40%, 100% { opacity: .5 } 16% { opacity: 1 } }
 @keyframes island-bloom { 50% { transform: scaleY(1.45) } to { opacity: 1 } }
 @keyframes island-spin { to { transform: rotate(360deg) } }
@@ -97,6 +106,7 @@
     animation: none !important;
     transition: none !important;
   }
+  .soko-music-bar { animation: none !important }
   .island-sweep { display: none }
 }
 .island-mascot:focus:not(:focus-visible) { outline: none }

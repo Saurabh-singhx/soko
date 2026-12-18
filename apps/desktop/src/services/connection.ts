@@ -277,26 +277,37 @@ class ConnectionManager {
     return this.audioStatus;
   }
 
+  private updateAudioStatus(data: Partial<AudioStreamStatus>) {
+    this.audioStatus = {
+      playerId: data.playerId,
+      playbackStatus: data.playbackStatus,
+      isPlaying: data.playbackStatus ? data.playbackStatus === 'playing' : Boolean(data.isPlaying),
+      canPlay: data.canPlay,
+      canPause: data.canPause,
+      canGoPrevious: data.canGoPrevious,
+      canGoNext: data.canGoNext,
+      isStreamingToMobile: Boolean(data.isStreamingToMobile),
+      activeListeners: data.activeListeners || 0,
+      format: data.format,
+      bitrate: data.bitrate,
+      source: data.source,
+      isSpeakerMuted: Boolean(data.isSpeakerMuted),
+      activeApp: data.activeApp,
+      title: data.title,
+      autoMuteSpeakerOnStream: data.autoMuteSpeakerOnStream !== false,
+    };
+    this.audioStatusListeners.forEach((listener) => listener(this.audioStatus));
+  }
+
   public async fetchAudioStatus(): Promise<AudioStreamStatus> {
     const httpBase = this.bridgeUrl.replace(/^ws/, 'http');
+    const before = this.audioStatus;
     try {
-      const res = await fetch(`${httpBase}/api/audio/status`);
+      const res = await fetch(`${httpBase}/api/audio/status`, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
-        this.audioStatus = {
-          isPlaying: Boolean(data.isPlaying),
-          isStreamingToMobile: Boolean(data.isStreamingToMobile),
-          activeListeners: data.activeListeners || 0,
-          format: data.format,
-          bitrate: data.bitrate,
-          source: data.source,
-          isSpeakerMuted: Boolean(data.isSpeakerMuted),
-          activeApp: data.activeApp,
-          title: data.title,
-          autoMuteSpeakerOnStream: data.autoMuteSpeakerOnStream !== false,
-        };
-        this.audioStatusListeners.forEach((l) => l(this.audioStatus));
-        return this.audioStatus;
+        // A live event or disconnect can arrive before the startup snapshot.
+        if (this.audioStatus === before) this.updateAudioStatus(data);
       }
     } catch (err) {
       console.warn('[ConnectionManager] Failed to fetch audio status:', err);
@@ -304,30 +315,25 @@ class ConnectionManager {
     return this.audioStatus;
   }
 
-  public async controlAudio(action: 'play-pause' | 'next' | 'prev' | 'play' | 'pause'): Promise<boolean> {
+  public async controlAudio(
+    action: 'play-pause' | 'next' | 'prev' | 'play' | 'pause',
+    playerId = this.audioStatus.playerId,
+  ): Promise<boolean> {
     const httpBase = this.bridgeUrl.replace(/^ws/, 'http');
     try {
       const res = await fetch(`${httpBase}/api/audio/control`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, playerId }),
+        signal: AbortSignal.timeout(5000),
       });
-      if (res.ok) {
-        const data = await res.json();
-        return Boolean(data.success);
-      }
+      return res.ok && Boolean((await res.json()).success);
     } catch (err) {
+      // A lost reply does not mean the command failed to reach the player.
+      // Retrying over the socket could skip twice or undo a toggle.
       console.warn('[ConnectionManager] controlAudio failed:', err);
+      return false;
     }
-    this.sendPacket({
-      magic: 'SK',
-      version: 1,
-      packetId: Date.now(),
-      timestamp: Date.now(),
-      packetType: 'AUDIO_CONTROL',
-      payload: { action },
-    });
-    return true;
   }
 
   public async setSpeakerMute(mute: boolean): Promise<boolean> {
@@ -783,44 +789,10 @@ class ConnectionManager {
       const saved = localStorage.getItem('soko_transfer_history');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          this.transferHistory = parsed;
-          this.syncTransfersFromServer();
-          return;
-        }
+        if (Array.isArray(parsed)) this.transferHistory = parsed;
       }
     } catch {}
 
-    // Default initial entries if history is fresh
-    this.transferHistory = [
-      {
-        id: 'hist-user-mp3',
-        filename: 'GlassUchhiRakheyJollyLlb3320Kbps.mp3',
-        totalBytes: 7467776,
-        completedAt: Date.now() - 1000 * 60 * 5,
-        direction: 'received',
-        status: 'completed',
-      },
-      {
-        id: 'hist-demo-1',
-        filename: 'soko-mobile.apk',
-        totalBytes: 25680,
-        completedAt: Date.now() - 1000 * 60 * 18,
-        direction: 'sent',
-        status: 'completed',
-        sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-      },
-      {
-        id: 'hist-demo-2',
-        filename: 'soko-desktop.apk',
-        totalBytes: 128450,
-        completedAt: Date.now() - 1000 * 60 * 45,
-        direction: 'sent',
-        status: 'completed',
-        sha256: '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',
-      },
-    ];
-    this.saveTransferHistory();
     this.syncTransfersFromServer();
   }
 
@@ -873,6 +845,7 @@ class ConnectionManager {
 
       this.ws.onclose = () => {
         this.isBridgeConnected = false;
+        this.updateAudioStatus({});
         this.stopHeartbeat();
         this.notifyBridge();
         this.scheduleReconnect();
@@ -1052,37 +1025,8 @@ class ConnectionManager {
         break;
 
       case 'AUDIO_STATUS':
-        if (packet.payload) {
-          this.audioStatus = {
-            isPlaying: Boolean(packet.payload.isPlaying),
-            isStreamingToMobile: Boolean(packet.payload.isStreamingToMobile),
-            activeListeners: packet.payload.activeListeners || 0,
-            format: packet.payload.format,
-            bitrate: packet.payload.bitrate,
-            source: packet.payload.source,
-            isSpeakerMuted: Boolean(packet.payload.isSpeakerMuted),
-            activeApp: packet.payload.activeApp,
-            title: packet.payload.title,
-            autoMuteSpeakerOnStream: packet.payload.autoMuteSpeakerOnStream !== false,
-          };
-          this.audioStatusListeners.forEach((l) => l(this.audioStatus));
-        }
-        break;
-
-      case 'MUSIC_NOW_PLAYING':
-        if (packet.payload) {
-          const isPaused = packet.payload.status === 'paused' || packet.payload.status === 'stopped';
-          const hasTrack = Boolean(packet.payload.title || packet.payload.id);
-          this.audioStatus = {
-            ...this.audioStatus,
-            isPlaying: !isPaused && hasTrack,
-            isStreamingToMobile: Boolean(packet.payload.audioUrl || packet.payload.audio_url),
-            activeApp: packet.payload.artist || 'YouTube Music',
-            title: packet.payload.title || this.audioStatus.title,
-            source: 'YouTube Music Connector',
-          };
-          this.audioStatusListeners.forEach((l) => l(this.audioStatus));
-        }
+        // The bridge reconciles desktop sessions and connector metadata.
+        if (packet.payload) this.updateAudioStatus(packet.payload);
         break;
 
       case 'GIT_ACTIVITY_EVENT':

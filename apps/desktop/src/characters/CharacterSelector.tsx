@@ -136,11 +136,11 @@ export const CharacterSelector: React.FC = () => {
       <div className="flex items-center justify-between pb-3 border-b border-white/5">
         <div>
           <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
-            <Palette size={14} className="text-[#818CF8]" />
-            <span>Character & Companion Selection</span>
+            <Palette size={14} className="text-emerald-300" />
+            <span>Characters</span>
           </h3>
           <p className="text-[11px] text-linear-text-tertiary mt-0.5">
-            Choose your Dynamic Island companion. Each character manages its own expressions and state-specific backgrounds.
+            Select a character to use it on the island.
           </p>
         </div>
 
@@ -149,12 +149,13 @@ export const CharacterSelector: React.FC = () => {
             setIsImportOpen((prev) => !prev);
             setImportStatus(null);
           }}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5E6AD2]/15 hover:bg-[#5E6AD2]/30 text-[#818CF8] hover:text-white text-xs font-medium border border-[#5E6AD2]/30 transition-all shadow-sm active:scale-95"
+          aria-expanded={isImportOpen}
+          className="linear-button-secondary flex items-center gap-1.5 px-3"
         >
           {isImportOpen ? 'Close Import' : (
             <>
               <Plus size={13} />
-              <span>Import Character</span>
+              <span>Import pack</span>
             </>
           )}
         </button>
@@ -170,7 +171,7 @@ export const CharacterSelector: React.FC = () => {
             </span>
             <button
               onClick={() => setJsonInput(JSON.stringify(SAMPLE_CHARACTER_PACK, null, 2))}
-              className="text-[11px] text-[#818CF8] hover:underline flex items-center gap-1"
+              className="text-[11px] text-emerald-300 hover:underline flex items-center gap-1"
             >
               <Sparkles size={11} />
               <span>Load Sample Template</span>
@@ -191,7 +192,7 @@ export const CharacterSelector: React.FC = () => {
             onChange={(e) => setJsonInput(e.target.value)}
             placeholder="Paste character JSON manifest with essential states (idle, thinking, music) and state backgrounds..."
             rows={7}
-            className="w-full font-mono text-[11px] p-2.5 rounded-lg bg-[#06080F] border border-white/10 text-white/90 focus:outline-none focus:border-[#5E6AD2] resize-y"
+            className="w-full font-mono text-[11px] p-2.5 rounded-lg bg-[#06080F] border border-white/10 text-white/90 focus:outline-none focus:border-emerald-300 resize-y"
           />
 
           {importStatus && (
@@ -215,7 +216,7 @@ export const CharacterSelector: React.FC = () => {
             </button>
             <button
               onClick={handleImportSubmit}
-              className="px-4 py-1.5 rounded-md bg-[#5E6AD2] hover:bg-[#6875E8] text-white text-xs font-medium transition-colors shadow-sm"
+              className="px-4 py-1.5 rounded-md bg-emerald-300 hover:bg-emerald-200 text-black text-xs font-medium transition-colors shadow-sm"
             >
               Verify & Import Character
             </button>
@@ -224,7 +225,7 @@ export const CharacterSelector: React.FC = () => {
       )}
 
       {/* Character Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 min-[930px]:grid-cols-2 gap-3">
         {characters.map((char) => {
           const isActive = char.id === activeId;
           const validation = validateCharacter(char.rawManifest || char);
@@ -238,7 +239,7 @@ export const CharacterSelector: React.FC = () => {
               key={char.id}
               className={`relative rounded-xl p-3.5 border transition-all flex flex-col justify-between gap-3 ${
                 isActive
-                  ? 'bg-[#5E6AD2]/10 border-[#5E6AD2] shadow-[0_0_16px_rgba(94,106,210,0.25)]'
+                  ? 'bg-emerald-400/[0.06] border-emerald-300/40'
                   : 'bg-white/[0.02] hover:bg-white/[0.04] border-white/10'
               }`}
             >
@@ -259,7 +260,7 @@ export const CharacterSelector: React.FC = () => {
                   <div className="flex items-center gap-1.5">
                     <h4 className="text-xs font-semibold text-white truncate">{char.name}</h4>
                     {char.isBuiltin && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-white/10 text-white/70">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] shrink-0 font-mono bg-white/10 text-white/70">
                         Built-in
                       </span>
                     )}
@@ -269,7 +270,7 @@ export const CharacterSelector: React.FC = () => {
                     {char.description || 'Custom companion pack'}
                   </p>
 
-                  <div className="flex items-center gap-2 mt-1 text-[10px] text-linear-text-tertiary">
+                  <div className="flex items-center gap-2 mt-1 text-[11px] text-linear-text-tertiary">
                     <span>By {char.author || 'Creator'}</span>
                     <span>•</span>
                     <span>v{char.version || '1.0'}</span>
@@ -278,10 +279,10 @@ export const CharacterSelector: React.FC = () => {
               </div>
 
               {/* State Backgrounds Color Palette Bar */}
-              <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[10px]">
+              <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[11px]">
                 <span className="text-linear-text-tertiary flex items-center gap-1">
                   <Palette size={10} />
-                  <span>Atmospheric Backgrounds:</span>
+                  <span>Colors</span>
                 </span>
 
                 <div className="flex items-center gap-1.5">
@@ -303,13 +304,13 @@ export const CharacterSelector: React.FC = () => {
               <div className="flex items-center justify-between pt-1">
                 {/* Validation Status Badge */}
                 {isSelectable ? (
-                  <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-400">
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-400">
                     <ShieldCheck size={11} />
-                    <span>Verified Essential States</span>
+                    <span>Ready</span>
                   </span>
                 ) : (
                   <span
-                    className="flex items-center gap-1 text-[10px] font-medium text-rose-400 cursor-help"
+                    className="flex items-center gap-1 text-[11px] font-medium text-rose-400 cursor-help"
                     title={`Missing: ${validation.missingEssentialStates.join(', ')}`}
                   >
                     <AlertTriangle size={11} />
@@ -336,11 +337,12 @@ export const CharacterSelector: React.FC = () => {
                     </span>
                   ) : (
                     <button
+                      aria-label={'Select ' + char.name}
                       onClick={() => handleSelectCharacter(char)}
                       disabled={!isSelectable}
                       className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
                         isSelectable
-                          ? 'bg-white/10 hover:bg-[#5E6AD2] text-white hover:shadow-sm active:scale-95'
+                          ? 'bg-white/10 hover:bg-emerald-400/30 text-white hover:shadow-sm active:scale-95'
                           : 'bg-white/5 text-white/30 cursor-not-allowed'
                       }`}
                       title={isSelectable ? 'Switch to this character' : 'Cannot activate: Character missing essential states'}

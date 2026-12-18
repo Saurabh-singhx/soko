@@ -10,7 +10,10 @@ import { IslandErrorBoundary } from './components/common/IslandErrorBoundary.tsx
  * transparent Dynamic Island or the full Settings management interface.
  */
 export const App: React.FC = () => {
-  const [currentView, setCurrentView] = useState<'island' | 'settings'>('island');
+  // A settings window must never mount an island and resize the real HUD.
+  const [currentView, setCurrentView] = useState<'island' | 'settings'>(() =>
+    window.location.hash === '#settings' ? 'settings' : 'island'
+  );
 
   useEffect(() => {
     const handleHash = () => {
@@ -53,8 +56,9 @@ export const App: React.FC = () => {
   };
 
   const handleCloseSettings = () => {
-    if ((window as any).electronAPI?.closeSettings) {
-      (window as any).electronAPI.closeSettings();
+    if (window.electronAPI?.closeSettings) {
+      window.electronAPI.closeSettings();
+      return;
     }
     setCurrentView('island');
   };

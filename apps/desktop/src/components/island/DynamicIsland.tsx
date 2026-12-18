@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, startTransition } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, startTransition } from 'react';
 import { motion, AnimatePresence, MotionConfig, useReducedMotion } from 'framer-motion';
 import './island.css';
 import {
@@ -13,7 +13,6 @@ import {
   UploadCloud,
   LoaderCircle,
   Hourglass,
-  Play,
   Pause,
   SkipBack,
   SkipForward,
@@ -30,7 +29,7 @@ import { CharacterDefinition } from '../../characters/types.ts';
 import { NotificationBanner } from './NotificationBanner.tsx';
 import { CliStatusWidget } from './CliStatusWidget.tsx';
 import { TransferProgress } from './TransferProgress.tsx';
-import { ConnectionPopover } from './ConnectionPopover.tsx';
+import { ConnectionPopover, HUB_EXIT_SECONDS } from './ConnectionPopover.tsx';
 import { IslandErrorBoundary } from '../common/IslandErrorBoundary.tsx';
 import { getGeneralPreferences, useGeneralPreferences } from '../../features/settings/preferences.ts';
 import { connectionService } from '../../services/connection.ts';
@@ -47,6 +46,8 @@ import {
   AudioStreamStatus,
   AgentActivityStatus,
 } from '../../types/index.ts';
+
+const HUB_WINDOW_HEIGHT = 516;
 
 interface DynamicIslandProps {
   onOpenSettings: (tab?: string) => void;
@@ -87,7 +88,23 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(connectionService.getStatus());
   const [pairedDevice, setPairedDevice] = useState<PairedDevice | null>(connectionService.getActiveDevice());
   const [sasPin, setSasPin] = useState(connectionService.getSasPin());
-  const [isConnectionPopoverOpen, setIsConnectionPopoverOpen] = useState(false);
+  const [hubPhase, setHubPhase] = useState<'closed' | 'open' | 'closing'>('closed');
+  const isConnectionPopoverOpen = hubPhase === 'open';
+  const closingHub = hubPhase === 'closing' && !reduceMotion;
+  const closeHub = () => setHubPhase((phase) => (phase === 'open' ? 'closing' : phase));
+  const finishHubClose = () => setHubPhase((phase) => (phase === 'closing' ? 'closed' : phase));
+
+  useEffect(() => {
+    if (hubPhase !== 'closing') return;
+    if (reduceMotion) {
+      finishHubClose();
+      return;
+    }
+    // A hidden renderer may stop producing animation frames. Bound the native
+    // window's lifetime independently of telemetry updates or layout changes.
+    const fallback = setTimeout(finishHubClose, HUB_EXIT_SECONDS * 1000 + 80);
+    return () => clearTimeout(fallback);
+  }, [hubPhase, reduceMotion]);
 
   // Active state payloads
   const [activeNotification, setActiveNotification] = useState<MirroredNotification | null>(null);
@@ -199,28 +216,28 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     }
   }, [agentStatus?.detail, activeCli?.title, activeCli?.commandId]);
 
-  // Graceful player control persistence for 10s when playback is paused
-  const [showRecentAudioControls, setShowRecentAudioControls] = useState(false);
-  const recentAudioTimerRef = useRef<any>(null);
-
+  const [mediaPending, setMediaPending] = useState(false);
+  const [mediaError, setMediaError] = useState(false);
   useEffect(() => {
-    if (audioStatus.isPlaying) {
-      setShowRecentAudioControls(true);
-      if (recentAudioTimerRef.current) {
-        clearTimeout(recentAudioTimerRef.current);
-        recentAudioTimerRef.current = null;
-      }
-    } else if (showRecentAudioControls) {
-      recentAudioTimerRef.current = setTimeout(() => {
-        setShowRecentAudioControls(false);
-      }, 10000);
+    setMediaError(false);
+  }, [audioStatus.playerId, audioStatus.playbackStatus, audioStatus.title]);
+  useEffect(() => {
+    if (!mediaError) return;
+    const timer = setTimeout(() => setMediaError(false), 3000);
+    return () => clearTimeout(timer);
+  }, [mediaError]);
+
+  const controlMedia = async (action: 'play' | 'pause' | 'prev' | 'next') => {
+    if (mediaPending) return;
+    setMediaPending(true);
+    setMediaError(false);
+    const success = await connectionService.controlAudio(action, audioStatus.playerId);
+    setMediaPending(false);
+    if (!success && connectionService.getAudioStatus().playerId === audioStatus.playerId) {
+      setMediaError(true);
+      void connectionService.fetchAudioStatus();
     }
-    return () => {
-      if (recentAudioTimerRef.current) {
-        clearTimeout(recentAudioTimerRef.current);
-      }
-    };
-  }, [audioStatus.isPlaying]);
+  };
 
   // Live telemetry replaces the session array frequently. Restart only on count changes.
   const sessionCount = agentStatus?.activeSessions?.length ?? 0;
@@ -249,7 +266,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       currentSession.status === 'waiting'),
   );
 
-  const showAudio = audioStatus.isPlaying || audioStatus.isStreamingToMobile || showRecentAudioControls;
+  const showAudio = audioStatus.isPlaying;
   const finishedSession =
     currentSession?.status === 'completed' && !currentSession.isSubagent ? currentSession : null;
   const task = completedTaskNotice || (isAgentRunning ? currentSession : showAudio ? null : finishedSession);
@@ -517,7 +534,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       if (isFileDialogOpenRef.current) {
         return;
       }
-      setIsConnectionPopoverOpen(false);
+      closeHub();
     });
 
     const handleWindowFocus = () => {
@@ -584,7 +601,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         setActiveNotification(notif);
         setMood('alert');
         setMode('notification');
-        setIsConnectionPopoverOpen(false);
+        closeHub();
       });
     });
 
@@ -596,7 +613,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         setActiveCli(cli);
         setMood(cli.status === 'running' ? 'working' : 'happy');
         setMode('cli');
-        setIsConnectionPopoverOpen(false);
+        closeHub();
       });
     });
 
@@ -608,7 +625,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         setActiveTransfer(transfer);
         setMood(transfer.status === 'active' ? 'working' : 'happy');
         setMode('transfer');
-        setIsConnectionPopoverOpen(false);
+        closeHub();
       });
     });
 
@@ -620,17 +637,13 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         setPendingPair(pairReq);
         setMood('alert');
         setMode('pairing');
-        setIsConnectionPopoverOpen(false);
+        closeHub();
       });
     });
 
     const unsubAudio = connectionService.onAudioStatus((status) => {
-      startTransition(() => {
-        setAudioStatus(status);
-        if (status.isPlaying) {
-          wakeToNormalMode();
-        }
-      });
+      setAudioStatus(status);
+      if (status.isPlaying) wakeToNormalMode();
     });
 
     const handleWakeEvent = () => {
@@ -737,7 +750,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         if (modeRef.current === 'notification') {
           showNextNotification();
         }
-        setIsConnectionPopoverOpen(false);
+        closeHub();
       }
     };
 
@@ -748,7 +761,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         if (modeRef.current === 'notification') {
           showNextNotification();
         }
-        setIsConnectionPopoverOpen(false);
+        closeHub();
       }
     };
 
@@ -770,14 +783,17 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   // Synchronize with settings updates or instant preview triggers
   useEffect(() => {
     const handleSettingsChange = (event: Event) => {
-      if (event instanceof StorageEvent && event.key !== 'soko_idle_timeout') return;
+      if (event instanceof StorageEvent) {
+        if (event.key === 'soko_preview_mascot' && event.newValue) handlePreview();
+        if (event.key !== 'soko_idle_timeout') return;
+      }
       resetIdleTimer();
     };
 
     const handlePreview = () => {
       clearTimeout(idleTimerRef.current);
       previewing.current = true;
-      setIsConnectionPopoverOpen(false);
+      closeHub();
       setIsIdleMascotOnly(true);
     };
 
@@ -870,7 +886,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     };
   }, [mode, activeNotification]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Leave only a few transparent pixels around the interactive surface.
     let targetW = dims.width + 4;
     let targetH = 68;
@@ -880,7 +896,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       targetH = 72;
     } else if (isConnectionPopoverOpen) {
       targetW = Math.max(380, dims.width + 4);
-      targetH = 516;
+      targetH = HUB_WINDOW_HEIGHT;
     } else if (mode === 'notification') {
       const rawBody = (activeNotification?.body || '').trim();
       const paragraphs = rawBody ? rawBody.split('\n') : [''];
@@ -911,6 +927,14 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     const currentW = currentWindowWidthRef.current;
     const currentH = currentWindowHeightRef.current;
 
+    // Keep the outgoing panel at full size for its exit, then release the
+    // transparent area as soon as the panel is gone. The destination may
+    // change mid-exit (e.g. an incoming notification or an agent finishing).
+    if (closingHub && currentH === HUB_WINDOW_HEIGHT) {
+      targetW = Math.max(currentW, targetW);
+      targetH = HUB_WINDOW_HEIGHT;
+    }
+
     if (targetW === currentW && targetH === currentH) {
       return;
     }
@@ -920,11 +944,12 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       currentWindowWidthRef.current = width;
       currentWindowHeightRef.current = height;
     };
-    // On a diagonal resize (e.g. orb to pill), reserve BOTH frames until the spring settles.
-    if (reduceMotion || (targetW >= currentW && targetH >= currentH)) {
+    const hubClosed = currentH === HUB_WINDOW_HEIGHT && targetH < HUB_WINDOW_HEIGHT;
+    if (reduceMotion || hubClosed || (targetW >= currentW && targetH >= currentH)) {
       resize(targetW, targetH);
       return;
     }
+    // On a diagonal resize (e.g. orb to pill), reserve BOTH frames until the spring settles.
     if (targetW > currentW || targetH > currentH) {
       resize(Math.max(currentW, targetW), Math.max(currentH, targetH));
     }
@@ -933,6 +958,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   }, [
     mode,
     isConnectionPopoverOpen,
+    closingHub,
     activeNotification,
     isIdleMascotOnly,
     measuredNotificationHeight,
@@ -964,7 +990,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     if (file) {
       setMood('working');
       setMode('transfer');
-      setIsConnectionPopoverOpen(false);
+      closeHub();
       connectionService.sendRealFile(file);
       e.target.value = '';
     }
@@ -1092,7 +1118,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
       return;
     }
     if (mode === 'compact') {
-      setIsConnectionPopoverOpen((prev) => !prev);
+      setHubPhase((phase) => (phase === 'open' ? 'closing' : 'open'));
     }
   };
 
@@ -1128,7 +1154,9 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
             borderRadius: mode === 'compact' ? 34 : 24,
             scale: isDragging ? 0.965 : 1,
           }}
-          transition={springTransition}
+          transition={closingHub
+            ? { type: 'tween', duration: HUB_EXIT_SECONDS, ease: [0.2, 0.85, 0.25, 1] }
+            : springTransition}
           style={
             {
               '--accent': activeEyeColor,
@@ -1150,7 +1178,8 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
           }}
           onMouseLeave={() => {
             setIsHovered(false);
-            resetIdleTimer();
+            // Shrinking to the preview can move the pill out from under the cursor.
+            if (!previewing.current) resetIdleTimer();
           }}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
@@ -1243,7 +1272,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                   isIdleMascotOnly={isIdleMascotOnly}
                   connectionStatus={connectionStatus}
                   activeAgent={task?.agent || agentStatus?.agent}
-                  agentStatus={agentStatus}
+                  agentStatus={currentSession}
                   isDragging={effectiveDragging}
                   isHovered={isHovered}
                   isCharging={isCharging && !isIdleMascotOnly}
@@ -1277,37 +1306,31 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                           >
                             {audioStatus.title || audioStatus.activeApp || 'Desktop audio'}
                           </div>
-                          <div className="truncate text-[11px] text-emerald-200">
-                            {audioStatus.isStreamingToMobile
+                          <div className="truncate text-[11px] text-emerald-200" role="status">
+                            {mediaError ? 'Control unavailable' : audioStatus.isStreamingToMobile
                               ? 'Streaming'
-                              : !audioStatus.isPlaying
-                                ? 'Paused'
-                                : (audioStatus.title && audioStatus.activeApp) || 'Now playing'}
+                              : (audioStatus.title && audioStatus.activeApp) || 'Now playing'}
                           </div>
                         </div>
-                        {(['prev', 'play-pause', 'next', 'mute'] as const).map((action, i) => {
-                          const Icon = [
-                            SkipBack,
-                            audioStatus.isPlaying ? Pause : Play,
-                            SkipForward,
-                            audioStatus.isSpeakerMuted ? VolumeX : Volume2,
-                          ][i];
-                          const label = [
-                            'Previous Track',
-                            audioStatus.isPlaying ? 'Pause' : 'Play',
-                            'Next Track',
-                            audioStatus.isSpeakerMuted ? 'Unmute PC Speaker' : 'Mute PC Speaker',
-                          ][i];
+                        {([
+                          { action: 'prev', Icon: SkipBack, label: 'Previous Track', supported: audioStatus.canGoPrevious },
+                          { action: 'pause', Icon: Pause, label: 'Pause', supported: audioStatus.canPause },
+                          { action: 'next', Icon: SkipForward, label: 'Next Track', supported: audioStatus.canGoNext },
+                          { action: 'mute', Icon: audioStatus.isSpeakerMuted ? VolumeX : Volume2,
+                            label: audioStatus.isSpeakerMuted ? 'Unmute PC Speaker' : 'Mute PC Speaker', supported: true },
+                        ] as const).map(({ action, Icon, label, supported }) => {
+                          if (supported === false) return null;
                           return (
                             <button
                               key={action}
                               title={label}
                               aria-label={label}
                               data-control={action}
+                              disabled={action !== 'mute' && mediaPending}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (action === 'mute') connectionService.toggleSpeakerMute();
-                                else connectionService.controlAudio(action);
+                                if (action === 'mute') void connectionService.toggleSpeakerMute();
+                                else void controlMedia(action);
                               }}
                             >
                               <Icon
@@ -1352,7 +1375,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                               title="View token telemetry"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setIsConnectionPopoverOpen(false);
+                                closeHub();
                                 onOpenSettings('tokens');
                               }}
                             >
@@ -1526,10 +1549,14 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
         </motion.div>
 
         {/* Floating Connection Popover */}
-        <AnimatePresence>
+        <AnimatePresence onExitComplete={finishHubClose}>
           {isConnectionPopoverOpen && (
             <IslandErrorBoundary name="ConnectionPopover">
               <ConnectionPopover
+                audioStatus={audioStatus}
+                mediaPending={mediaPending}
+                mediaError={mediaError}
+                onResume={() => void controlMedia('play')}
                 status={connectionStatus}
                 device={pairedDevice}
                 sasPin={sasPin}
@@ -1544,10 +1571,10 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                 onDisconnect={() => connectionService.disconnectDevice()}
                 onRegeneratePin={() => setSasPin(connectionService.regeneratePin())}
                 onOpenSettings={(tab) => {
-                  setIsConnectionPopoverOpen(false);
+                  closeHub();
                   onOpenSettings(tab);
                 }}
-                onClose={() => setIsConnectionPopoverOpen(false)}
+                onClose={closeHub}
                 onSendFile={handleTriggerSendFile}
               />
             </IslandErrorBoundary>
