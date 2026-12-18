@@ -18,8 +18,8 @@ export function GeneralSettings({ autoStartEnabled, isSavingAutoStart, startupEr
     catch { setError('Your preference could not be saved. Please try again.'); }
   }
   return <div className="settings-page general-settings">
-    <div><h2>Make Soko work for you</h2><p className="general-intro">Choose how Soko starts and how notifications appear on your desktop.</p></div>
-    <section aria-labelledby="general-desktop-heading"><h3 id="general-desktop-heading">Desktop</h3>
+    <div><h2>Make Soko work for you</h2><p className="general-intro">Choose how Soko starts and displays notifications.</p></div>
+    <section className="linear-card" aria-labelledby="general-desktop-heading"><h3 id="general-desktop-heading">Desktop</h3>
       <Row id="launch-soko" title="Launch at login" description={window.electronAPI?.setAutoStart ? 'Keep Soko ready whenever you sign in to your computer.' : 'Available in the Soko desktop app.'}>
         <Toggle id="launch-soko" checked={autoStartEnabled} disabled={isSavingAutoStart || !window.electronAPI?.setAutoStart} onChange={onToggleAutoStart} />
       </Row>
@@ -32,8 +32,8 @@ export function GeneralSettings({ autoStartEnabled, isSavingAutoStart, startupEr
       </Row>
       {positionNotice && <p role="status" className="general-intro">{positionNotice}</p>}
     </section>
-    <section aria-labelledby="general-notifications-heading"><h3 id="general-notifications-heading">Phone notifications</h3>
-      <Row id="phone-notifications" title="Show phone notifications" description="See notifications from your paired phone in the island. Turn off for fewer interruptions.">
+    <section className="linear-card" aria-labelledby="general-notifications-heading"><h3 id="general-notifications-heading">Phone notifications <small>Pairing unavailable</small></h3>
+      <Row id="phone-notifications" title="Show phone notifications" description="Save your preference for when phone pairing is available.">
         <Toggle id="phone-notifications" checked={preferences.phoneNotifications} onChange={() => update({ phoneNotifications: !preferences.phoneNotifications })} />
       </Row>
       <Row id="message-previews" title="Show message previews" description="Include sender names and message text. Turn off to show only the app name.">
@@ -45,6 +45,6 @@ export function GeneralSettings({ autoStartEnabled, isSavingAutoStart, startupEr
         </select>
       </Row>
     </section>
-    <p className="general-intro" role={error ? 'alert' : undefined}>{error || 'Preferences save automatically. Customize your companion in Mascot settings.'}</p>
+    <p className="general-intro" role={error ? 'alert' : undefined}>{error || 'Preferences save automatically. Customize your companion in Mascot &amp; island.'}</p>
   </div>;
 }

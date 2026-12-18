@@ -242,6 +242,12 @@ export interface AiTokenSummary {
 }
 
 export interface AudioStreamStatus {
+  playerId?: string;
+  playbackStatus?: 'playing' | 'paused' | 'stopped';
+  canPlay?: boolean;
+  canPause?: boolean;
+  canGoPrevious?: boolean;
+  canGoNext?: boolean;
   isPlaying: boolean;
   isStreamingToMobile: boolean;
   activeListeners: number;

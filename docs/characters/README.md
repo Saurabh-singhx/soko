@@ -198,7 +198,7 @@ Soko's desktop runtime monitors events from the OS, CLI agents, local WebSocket 
 | :--- | :---: | :--- | :--- |
 | **`idle`** | **YES** | Default state when no active task, audio, or alert is present. | Baseline resting face, neutral gaze, friendly presence. |
 | **`thinking`** | **YES** | CLI Coding Agent (Google Antigravity, OpenAI Codex, Claude) is reasoning or running tool loops (`status: "thinking"` or `"waiting"`). | Visual focus, active visors, analytical eye gestures, cognitive energy. |
-| **`music`** | **YES** | Local audio stream or YouTube Music Connector is active (`audioStatus.isPlaying === true`). | Equalizer bars, sound wave pulses, headphones, rhythmic beats. |
+| **`music`** | **YES** | Desktop playback is active (`audioStatus.isPlaying === true`). | Equalizer bars, sound wave pulses, headphones, rhythmic beats. |
 | **`dragging`** | No | User is dragging the Dynamic Island across desktop or dragging files over the island. | Kinetic alertness, braced posture, motion focus. |
 | **`hover`** | No | Mouse cursor is hovering over the dynamic island or mascot avatar. | Curious gaze, head perk, interactive micro-expressions. |
 | **`charging`** | No | Laptop / device charging cable is connected (`navigator.getBattery().charging === true`). | Lightning energy, glowing battery recharge accents. |
@@ -372,8 +372,9 @@ Soko's rendering pipeline injects the SVG string into an optimized viewport:
 When developing characters or integrating automated triggers, Soko's runtime employs defensive design patterns to guarantee that animations, audio playback, and HUD positioning never break:
 
 ### 10.1 Music Connector Audio Stream Synchronization
-* **The Challenge**: When streaming high-bitrate YouTube Music to mobile via `soko-music-connector`, the connector daemon automatically issues an MPRIS `Pause` command to the desktop browser so audio does not double-play. Consequently, OS audio sinks (`pactl` / PipeWire) report playback as idle.
-* **The Mitigation**: Soko Bridge tracks active `MUSIC_NOW_PLAYING` broadcasts and HTTP 206 byte-range transfer streams in real time. Whenever a connector track is playing or streaming to mobile, Soko synthesizes `AUDIO_STATUS { isPlaying: true, isStreamingToMobile: true }`. Both the mascot visualizer and island audio equalizer remain 100% animated.
+On Linux, the island follows the active MPRIS player. An independent running PipeWire or PulseAudio output can also trigger the listening animation. Pausing a browser should immediately restore the normal face unless another app is playing.
+
+The music connector sends `MUSIC_NOW_PLAYING` on a cache hit or when a download finishes. This can happen after a pause or even after a tab closes. The bridge keeps those details available for mobile clients. Only `AUDIO_STATUS.isPlaying` drives the desktop animation. For uninterrupted browser playback, set `auto_pause_browser` to `false` in the separate connector's `config.json` and restart the connector.
 
 ### 10.2 Hardware Battery & Charging Detection
 * **The Challenge**: Desktop PCs plugged permanently into AC power may report `navigator.getBattery().charging = true` with `chargingTime = 0` and `level = 1.0` indefinitely, or reject the Web Battery API entirely.

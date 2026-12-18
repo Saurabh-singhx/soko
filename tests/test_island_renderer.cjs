@@ -37,10 +37,13 @@ async function run() {
                   console.info('resize:' + JSON.stringify([width, height]));
                 },
                 getVersion: async () => 'test',
+                closeSettings: () => {},
               };
             </script>
             <script type="module">
               import { connectionService as service } from '/src/services/connection.ts';
+              window.service = service;
+              window.audio = payload => service.handleInboundPacket({magic:'SK',packetType:'AUDIO_STATUS', payload});
               window.emit = (name, value) => {
                 if (name === 'agentActivity') service.agentActivity = value;
                 service[name + 'Listeners'].forEach(listener => listener(value));
@@ -51,7 +54,11 @@ async function run() {
         },
       ],
     });
-    const result = spawnSync(fromDesktop('electron'), [__filename, dir], { stdio: 'inherit', timeout: 60000 });
+    // Choose X11 before Electron initializes the display on a Wayland host.
+    const flags = process.platform === 'linux' && process.env.DISPLAY ? ['--ozone-platform=x11'] : [];
+    const result = spawnSync(fromDesktop('electron'), [...flags, __filename, dir], {
+      stdio: 'inherit', timeout: 100000,
+    });
     if (result.error) throw result.error;
     assert.equal(result.status, 0, 'Electron island test failed');
   } finally {
@@ -60,8 +67,11 @@ async function run() {
 }
 
 async function exercise(app, BrowserWindow) {
-  const dir = process.argv[2];
+  const dir = process.argv.at(-1);
   if (process.env.SOKO_TEST_REDUCED) app.commandLine.appendSwitch('force-prefers-reduced-motion');
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.setPath('userData', dir);
   await app.whenReady();
   const win = new BrowserWindow({
@@ -85,21 +95,25 @@ async function exercise(app, BrowserWindow) {
   const js = (code) => web.executeJavaScript(code);
   const check = async (scene, text = '') => {
     await delay(580);
-    const size = await js('sizes.at(-1)');
-    assert.deepEqual(win.getContentSize(), size);
+    // A shrinking island may request a second size while the OS is still resizing.
+    let size, state;
     for (let attempt = 0; attempt < 30; attempt++) {
+      size = await js('sizes.at(-1)');
       const viewport = await js('[innerWidth,innerHeight]');
-      if (viewport.every((value, i) => value === size[i])) break;
+      state = await js(`(() => {
+        const el = document.querySelector('.island-shell');
+        const box = el.getBoundingClientRect();
+        const hub = document.querySelector('.soko-hub');
+        return [el.dataset.scene, document.body.innerText, box.bottom <= innerHeight + 1 &&
+          box.left >= -1 && box.right <= innerWidth + 1 && (!hub || hub.getBoundingClientRect().bottom <= innerHeight)];
+      })()`);
+      const content = win.getContentSize();
+      if (state[0] === scene && state[1].includes(text) && state[2] &&
+        size?.every((value, i) => value === viewport[i] && value === content[i])) break;
       await delay(80);
     }
+    assert.deepEqual(win.getContentSize(), size);
     assert.deepEqual(await js('[innerWidth,innerHeight]'), size);
-    const state = await js(`(() => {
-      const el = document.querySelector('.island-shell');
-      const box = el.getBoundingClientRect();
-      const hub = document.querySelector('.soko-hub');
-      return [el.dataset.scene, document.body.innerText, box.bottom <= innerHeight + 1 &&
-        box.left >= -1 && box.right <= innerWidth + 1 && (!hub || hub.getBoundingClientRect().bottom <= innerHeight)];
-    })()`);
     assert.equal(state[0], scene);
     assert.ok(state[1].includes(text), JSON.stringify(state));
     if (!state[2])
@@ -133,12 +147,19 @@ async function exercise(app, BrowserWindow) {
   await check('sleep');
   await js("emit('agentActivity', multi)");
   await check('agent', 'Codex');
+  // Observe an actual lid closure while status packets keep arriving.
+  await js(`window.blinked = false;
+    window.lidObserver = new MutationObserver(() => {
+      if (document.querySelector('.island-mascot ellipse[opacity="0"]')) window.blinked = true;
+    });
+    lidObserver.observe(document.querySelector('.island-mascot'), {attributes: true, subtree: true, attributeFilter: ['opacity']})`);
   const reduced = await js("matchMedia('(prefers-reduced-motion: reduce)').matches");
   if (process.env.SOKO_TEST_REDUCED) assert.ok(reduced, 'Expected reduced motion');
   // A streaming status update must not postpone every carousel tick.
   await js("window.stream = setInterval(() => emit('agentActivity', structuredClone(multi)), 120)");
   await delay(4400);
-  await js('clearInterval(stream)');
+  await js('clearInterval(stream); lidObserver.disconnect()');
+  assert.equal(await js('blinked'), !reduced, 'Blink timing should survive streaming updates');
   await check('agent', reduced ? 'Codex' : 'Claude');
   await js("click('.island-switch')");
   await check('agent', reduced ? 'Claude' : 'Codex');
@@ -150,12 +171,56 @@ async function exercise(app, BrowserWindow) {
   await js("escapeKey()");
   await js("emit('agentActivity', {...agent, status:'completed', tokensUsed:14300, message:'All checks passed'})");
   await check('done', '14.3k tokens');
-  await js(
-    "emit('agentActivity', agent); emit('agentActivity', null); emit('audioStatus', {isPlaying:true, title:'Night drive'})",
-  );
+  await js(`
+    emit('agentActivity', agent);
+    emit('agentActivity', null);
+    window.track = {playerId:':1.84', playbackStatus:'playing', title:'Night drive', activeApp:'Firefox',
+      canGoPrevious:false, canGoNext:true, canPause:true, canPlay:true};
+    window.commands = [];
+    window.fetch = async (url, options) => {
+      if (url.endsWith('/api/audio/status')) return new Promise(resolve => {
+        window.finishSnapshot = () => resolve(Response.json(track));
+      });
+      if (!url.endsWith('/api/audio/control')) return new Response(null,{status:503});
+      commands.push(JSON.parse(options.body));
+      return Response.json({success:true});
+    };
+    audio(track);
+  `);
   await check('audio', 'Night drive');
-  await js("emit('audioStatus', {isPlaying:false})");
-  await check('audio', 'Paused');
+  assert.equal(await js("!!document.querySelector('[data-attention=music]')"), true);
+  for (const selector of ['.soko-music-bar', '.island-wave i']) {
+    assert.equal(await js(`getComputedStyle(document.querySelector('${selector}')).animationName`),
+      reduced ? 'none' : 'island-wave');
+  }
+  assert.equal(await js("!!document.querySelector('[data-control=prev]')"), false);
+  await js("click('[data-control=next]')");
+  await js("audio({...track,title:'Track two'})");
+  await check('audio', 'Track two');
+  await js("click('[data-control=pause]')");
+  await js(`
+    window.snapshot = service.fetchAudioStatus();
+    audio({...track, playbackStatus:'paused', isStreamingToMobile:true});
+    finishSnapshot();
+    snapshot.then(() => {});
+  `);
+  await delay(350);
+  assert.equal(await js("!!document.querySelector('.island-player,[data-attention=music],.island-wave')"), false);
+  await check('status');
+  await js("click('.island-mascot')");
+  await check('status', 'Tokens today');
+  await js("click('.hub-views button:nth-of-type(2)')");
+  await check('status', 'Resume Night drive');
+  await js("click('[data-control=resume]')");
+  assert.deepEqual(await js("commands"), ['next', 'pause', 'play'].map(action => ({action,playerId:':1.84'})));
+  await js("audio(track);escapeKey()");
+  await check('audio', 'Night drive');
+  await js("audio({...track, playbackStatus:'stopped', isPlaying:true})");
+  await check('status');
+  await js("audio(track)");
+  await check('audio', 'Night drive');
+  await js("service.ws.onclose()");
+  await check('status');
   await js("notify('First'); notify('Second')");
   await check('notification', 'First');
   assert.ok(
@@ -169,7 +234,7 @@ async function exercise(app, BrowserWindow) {
   await js('escapeKey()');
   await check('notification', 'Second');
   await js('escapeKey()');
-  await check('audio');
+  await check('status');
   await js(
     "emit('transfer', {id:'file', filename:'build.log', status:'active', bytesDownloaded:256,totalBytes:1024, speedBytesPerSec:100, percentage:25})",
   );
@@ -182,8 +247,71 @@ async function exercise(app, BrowserWindow) {
   await js("click('.island-mascot'); dispatchEvent(new Event('soko:preview-mascot-mode'))");
   await check('sleep');
   await js("dispatchEvent(new Event('soko:wake-to-normal-mode'))");
-  await delay(2800); // Paused controls persist for 10 seconds.
   await check('status');
+  const settings = new BrowserWindow({
+    x: 300, y: 120, width: 800, height: 550, frame: false,
+    webPreferences: { backgroundThrottling: false, partition: 'island-test' },
+  });
+  settings.webContents.on('console-message', (details) => {
+    if (details.level === 'error' && !/ERR_BLOCKED_BY_CLIENT/.test(details.message)) errors.push(details.message);
+  });
+  const ui = (code) => settings.webContents.executeJavaScript(code);
+  await js("localStorage.setItem('soko_settings_initial_tab','mascot')");
+  await settings.loadFile(path.join(dir, 'index.html'), { hash: 'settings' });
+  await delay(500);
+  assert.equal(await ui("document.querySelector('main').ariaLabel"), 'Mascot & island');
+  const modes = ['idle', 'thinking', 'working', 'music', 'happy', 'sleep'];
+  for (const [index, mode] of modes.entries()) {
+    await ui(`document.querySelectorAll('.preview-controls button')[${index}].click();
+      document.dispatchEvent(new MouseEvent('mouseleave'))`);
+    await delay(250);
+    assert.equal(await ui("document.querySelector('.mascot-stage [data-attention]').dataset.attention"), mode);
+    if (mode === 'music') {
+      assert.equal(await ui("document.querySelector('.mascot-stage svg').animationsPaused()"), reduced);
+    }
+  }
+  console.log('Passed all mascot previews', { reduced });
+  await ui("document.querySelector('[title^=\"File transfers\"]').click()");
+  await delay(250);
+  assert.ok(await ui("document.body.innerText.includes('No transfer history yet')"));
+  await ui("document.querySelector('[title^=Updates]').click()");
+  await delay(250);
+  assert.ok(await ui("document.body.innerText.includes('Could not check for updates')"));
+  await ui("window.fetch = async () => Response.json({version:'9.0.0'}); document.querySelector('main .linear-button-primary').click()");
+  await delay(250);
+  assert.ok(await ui("document.body.innerText.includes('v9.0.0')"));
+  await ui("document.querySelector('[title^=Mascot]').click()");
+  await delay(250);
+  settings.hide();
+  win.show();
+  win.focus();
+  await delay(250);
+  const attention = () => js("document.querySelector('.island-mascot [data-attention]').dataset.attention");
+  const move = async (x) => {
+    await js(`dispatchEvent(new PointerEvent('pointermove', {clientX:${x}, clientY:30}))`);
+    web.invalidate();
+    await delay(500);
+    return js("document.querySelector('.island-mascot g[filter]').getCTM().e");
+  };
+  const left = await move(0);
+  const right = await move(230);
+  assert.equal(await attention(), reduced ? 'idle' : 'tracking');
+  if (reduced) assert.equal(left, right);
+  else assert.ok(right - left > 3, 'The eyes must turn toward the pointer');
+  for (const enabled of [false, true]) {
+    await ui("document.querySelector('.mascot-tracking button').click()");
+    await delay(180);
+    await move(220);
+    assert.equal(await attention(), enabled && !reduced ? 'tracking' : 'idle');
+  }
+  await ui('document.querySelector(\'[title*="preview enlarged"]\').click()');
+  await check('sleep');
+  assert.deepEqual(await ui('sizes'), [], 'Settings must never issue island resize requests');
+  settings.destroy();
+  await js("emit('agentActivity', {...agent, status:'waiting'})");
+  await check('agent', 'Codex');
+  assert.equal(await attention(), 'waiting');
+  console.log('Passed gaze, cross-window settings, sleep and wake');
   assert.deepEqual(errors, []);
 }
 

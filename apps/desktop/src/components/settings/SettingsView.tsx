@@ -23,7 +23,6 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   Clock,
-  Sparkles,
   Bluetooth,
   Wifi,
   Headphones,
@@ -33,6 +32,7 @@ import {
   Database,
   Layers,
 } from 'lucide-react';
+import { MascotPreview } from '../../features/settings/components/MascotPreview.tsx';
 import { GeneralSettings } from '../../features/settings/components/GeneralSettings.tsx';
 import { connectionService } from '../../services/connection.ts';
 import { autoUpdateService, UpdateInfo, CURRENT_VERSION } from '../../services/updater.ts';
@@ -50,12 +50,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(() => {
     try {
       const stored = localStorage.getItem('soko_settings_initial_tab');
-      if (stored) localStorage.removeItem('soko_settings_initial_tab');
       if (stored && ['general', 'pairing', 'tokens', 'swarm', 'files', 'security', 'mascot', 'updates'].includes(stored)) {
         return stored as SettingsTabId;
       }
     } catch {}
-    return 'pairing';
+    return 'general';
   });
   const [autoStartEnabled, setAutoStartEnabled] = useState<boolean>(false);
   const [startupError, setStartupError] = useState<string | null>(null);
@@ -76,7 +75,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   });
 
   useEffect(() => {
+    // Consume only after mounting so repeated React initializers see the same tab.
+    try { localStorage.removeItem('soko_settings_initial_tab'); } catch {}
     const cleanup = (window as any).electronAPI?.onSwitchSettingsTab?.((tab: any) => {
+      try { localStorage.removeItem('soko_settings_initial_tab'); } catch {}
       if (['general', 'pairing', 'tokens', 'swarm', 'files', 'security', 'mascot', 'updates'].includes(tab)) {
         setActiveTab(tab);
       }
@@ -84,6 +86,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     return () => cleanup?.();
   }, []);
 
+  const [revokeConfirm, setRevokeConfirm] = useState(false);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -96,7 +99,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
       ) {
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape' && activeTab !== 'swarm') {
+        if (revokeConfirm) setRevokeConfirm(false);
+        else onClose?.();
+        return;
+      }
       const section = SETTINGS_NAVIGATION.find(tab => tab.shortcut === e.key);
       if (section) {
         e.preventDefault();
@@ -105,7 +113,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [activeTab, onClose, revokeConfirm]);
 
   const [nativeUpdateStatus, setNativeUpdateStatus] = useState<any>(null);
 
@@ -128,6 +136,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const [agentActivity, setAgentActivity] = useState<AgentActivityStatus | null>(() =>
     connectionService.getAgentActivity()
   );
+
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === 'soko_cursor_tracking') setCursorTrackingEnabled(event.newValue !== 'false');
+      if (event.key === 'soko_idle_timeout') setMascotIdleTimeout(Number(event.newValue ?? 60000));
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
 
   const handleToggleCursorTracking = () => {
     const nextVal = !cursorTrackingEnabled;
@@ -170,9 +187,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const [bridgeTrust, setBridgeTrust] = useState<{ state: string; current: string | null; trusted: string | null; error?: string } | null>(null);
   const [bridgeTrustNotice, setBridgeTrustNotice] = useState<string | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
-  const [revokeConfirm, setRevokeConfirm] = useState(false);
   const [revokeSuccessMessage, setRevokeSuccessMessage] = useState<string | null>(null);
-  const certFingerprint = connectionService.getCertFingerprint();
+  const certFingerprint = bridgeTrust?.current || connectionService.getCertFingerprint();
 
   useEffect(() => {
     if (activeTab !== 'security') return;
@@ -238,7 +254,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
 
   useEffect(() => {
     // Edge case: If already connected, do NOT scan automatically.
-    if (connectionStatus === 'connected' || pairedDevice) {
+    if (!localIps.length || connectionStatus === 'connected' || pairedDevice) {
       return;
     }
     // Only scan ONE time automatically when visiting the pairing tab
@@ -246,7 +262,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
       hasAutoScannedRef.current = true;
       fetchDiscoveredDevices();
     }
-  }, [connectionStatus, activeTab]);
+  }, [connectionStatus, activeTab, pairedDevice, localIps.length]);
 
   const [pairError, setPairError] = useState<string | null>(null);
   const [isPendingVerified, setIsPendingVerified] = useState<boolean>(false);
@@ -401,14 +417,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   };
 
 
-  const [downloadDir, setDownloadDir] = useState('~/Downloads/SokoFiles');
+  const [folderError, setFolderError] = useState(false);
 
   const contentRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    contentRef.current?.scrollTo({ top: 0 });
+    contentRef.current?.scrollTo({ top: 0, left: 0 });
+    setRevokeConfirm(false);
   }, [activeTab]);
 
   const mobileIp = localIps[0];
+  const localOnly = !mobileIp && !pairedDevice && !discoveredDevices.length;
   const mobileUrl = isBridgeOnline && mobileIp ? `http://${mobileIp}:8766` : null;
   const [copyUrlError, setCopyUrlError] = useState(false);
   const section = SETTINGS_NAVIGATION.find(tab => tab.id === activeTab)!;
@@ -455,7 +473,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         )}
 
         {/* Device Pairing Tab */}
-        {activeTab === 'pairing' && (
+        {activeTab === 'pairing' && localOnly && (
+          <div className="settings-page flex flex-col gap-6">
+            <div>
+              <h2>Devices &amp; pairing</h2>
+              <p className="text-linear-text-secondary">The local bridge connects Soko to apps on this computer.</p>
+            </div>
+            <section className="linear-card p-5 flex flex-col gap-4">
+              <h3 className="font-semibold">Local bridge</h3>
+              <dl className="flex flex-col gap-3 text-sm">
+                <div className="flex justify-between"><dt className="text-linear-text-secondary">Address</dt><dd className="font-mono">{new URL(connectionService.getBridgeUrl()).host}</dd></div>
+                <div className="flex justify-between"><dt className="text-linear-text-secondary">Connected clients</dt><dd>{activeClients}</dd></div>
+              </dl>
+              <button className="linear-button-secondary self-start" disabled={!isBridgeOnline}
+                onClick={() => connectionService.executeCliCommand('sysinfo')}>System information</button>
+            </section>
+            <p role="status" className="text-sm text-linear-text-secondary">
+              Phone LAN pairing is temporarily unavailable in this release. The bridge accepts connections from this computer only.
+            </p>
+          </div>
+        )}
+        {activeTab === 'pairing' && !localOnly && (
           <div className="settings-page flex flex-col gap-6">
             <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
               Phone LAN pairing is temporarily unavailable in this release. The bridge accepts connections from this computer only.
@@ -940,14 +978,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
           <div className="settings-page flex flex-col gap-6">
             <div className="flex items-center justify-between">
               <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">AI Token Tracker</h2>
-                  <span className="text-xs font-mono font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
-                    100% Native
-                  </span>
-                </div>
-                <p className="text-xs text-linear-text-secondary mt-1">
-                  Real-time offline telemetry monitoring Google Antigravity, OpenAI Codex CLI, and Claude sessions with zero external dependencies.
+                <h2>Token usage</h2>
+                <p className="text-linear-text-secondary">
+                  Review usage across your local coding assistants.
                 </p>
               </div>
 
@@ -1175,7 +1208,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                       <div
                         className="h-full rounded-full transition-all duration-500"
                         style={{
-                          width: `${Math.min(100, Math.max(4, tokenSummary.totalTokens > 0 ? (assistant.totalTokens / tokenSummary.totalTokens) * 100 : 0))}%`,
+                          width: `${Math.min(100, Math.max(0, tokenSummary.totalTokens > 0 ? (assistant.totalTokens / tokenSummary.totalTokens) * 100 : 0))}%`,
                           backgroundColor: assistant.color,
                         }}
                       />
@@ -1197,7 +1230,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                       <div className="bg-black/40 p-2 rounded border border-white/[0.04]">
                         <span className="text-linear-text-tertiary block text-[9px]">CACHED</span>
                         <span className="text-white font-medium">
-                          {assistant.cachedTokens >= 1000000000 ? `${(assistant.cachedTokens / 1000000000).toFixed(2)}B` : assistant.cachedTokens >= 1000000 ? `${(assistant.cachedTokens / 1000000).toFixed(1)}M` : assistant.cachedTokens.toLocaleString()}
+                          {assistant.cachedTokens >= 1000000000 ? `${(assistant.cachedTokens / 1000000000).toFixed(2)}B` : assistant.cachedTokens >= 1000000 ? `${(assistant.cachedTokens / 1000000).toFixed(1)}M` : (assistant.cachedTokens ?? 0).toLocaleString()}
                         </span>
                       </div>
                     </div>
@@ -1273,7 +1306,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
             <div>
               <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">File transfers</h2>
               <p className="text-xs text-linear-text-secondary mt-1">
-                Send files directly to your phone over Wi-Fi or a hotspot. Choose a file below or drop it into the transfer area.
+                Send a file to a connected client or review recent transfers.
               </p>
             </div>
 
@@ -1301,10 +1334,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                 <UploadCloud size={24} />
               </div>
               <h3 className="text-sm font-semibold text-white tracking-tight">
-                Click to browse or drag & drop files here
+                Drop a file here
               </h3>
               <p className="text-xs text-linear-text-secondary mt-1 max-w-sm">
-                Share documents, photos, videos, or apps with your connected phone.
+                Choose one file at a time.
               </p>
 
               <div className="flex items-center gap-3 mt-4" onClick={(e) => e.stopPropagation()}>
@@ -1312,7 +1345,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                   onClick={() => fileInputRef.current?.click()}
                   className="linear-button-primary px-4 py-2 flex items-center gap-2 text-xs"
                 >
-                  <FileUp size={14} /> Choose File from Desktop
+                  <FileUp size={14} /> Choose file
                 </button>
               </div>
             </div>
@@ -1415,12 +1448,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
 
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => connectionService.openTransfersFolder()}
+                    onClick={async () => setFolderError(!await connectionService.openTransfersFolder())}
                     className="flex items-center gap-1.5 px-2 py-1 rounded text-[13px] text-linear-text-secondary hover:text-white bg-white/5 hover:bg-white/10 border border-white/5 transition-colors"
                     title="Open transfers folder in file manager"
                   >
                     <FolderDown size={12} className="text-linear-green" />
-                    <span>Show on Disk</span>
+                    <span>Open folder</span>
                   </button>
                   {transferHistory.length > 0 && (
                     <button
@@ -1439,13 +1472,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                 </div>
               </div>
 
-              {/* Explanatory Safety Notice Banner */}
-              <div className="flex items-center justify-between bg-black/40 px-3 py-2 rounded-md border border-white/5 text-[13px] text-linear-text-tertiary">
-                <span>Deleting history only removes the log record. Underlying files on disk are preserved.</span>
-                <span className="text-xs font-mono text-linear-green bg-linear-green/10 px-1.5 py-0.5 rounded border border-linear-green/20">
-                  Zero Data Loss
-                </span>
-              </div>
+              {transferHistory.length > 0 && <p className="text-[13px] text-linear-text-tertiary">Clearing history leaves your files on disk.</p>}
+              {folderError && <p role="alert" className="text-xs text-amber-300">Could not open the transfers folder. Check that the bridge is online.</p>}
 
               {historyNotice && (
                 <div className="flex items-center gap-2 bg-linear-green/10 border border-linear-green/20 px-3 py-2 rounded-md text-xs text-linear-green">
@@ -1459,7 +1487,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                 <div className="flex flex-col items-center justify-center py-6 text-center text-linear-text-tertiary gap-1">
                   <Clock size={20} className="opacity-40 mb-1" />
                   <span className="text-xs font-medium text-linear-text-secondary">No transfer history yet</span>
-                  <span className="text-[13px]">Transfers completed with mobile companion will appear here.</span>
+                  <span className="text-[13px]">Completed transfers will appear here.</span>
                 </div>
               ) : (
                 <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
@@ -1482,7 +1510,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                               {item.filename}
                             </span>
                             <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-white/[0.04] text-linear-text-tertiary border border-white/5">
-                              {item.direction === 'sent' ? 'Sent to Phone' : 'Received from Phone'}
+                              {item.direction === 'sent' ? 'Sent' : 'Received'}
                             </span>
                           </div>
                           <div className="flex items-center gap-2 text-xs text-linear-text-tertiary font-mono mt-0.5">
@@ -1535,27 +1563,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
               )}
             </div>
 
-            {/* Default Download Directory */}
-            <div className="linear-card rounded-lg p-4 flex flex-col gap-3">
-              <label className="text-xs font-medium text-linear-text-primary tracking-tight">Default Download Directory</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={downloadDir}
-                  onChange={(e) => setDownloadDir(e.target.value)}
-                  className="flex-1 bg-[#08090A] border border-white/10 rounded-md px-3 py-1.5 text-xs font-mono text-linear-text-primary focus:outline-none focus:border-[#5E6AD2]"
-                />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="linear-button-secondary px-3 py-1.5"
-                >
-                  Browse
-                </button>
-              </div>
-              <p className="text-[13px] text-linear-text-tertiary">
-                Incoming files are strictly constrained to this directory with automatic path traversal defenses.
-              </p>
-            </div>
           </div>
         )}
 
@@ -1563,9 +1570,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         {activeTab === 'security' && (
           <div className="settings-page flex flex-col gap-6">
             <div>
-              <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">Security & Zero-Trust Hardening</h2>
+              <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">Security</h2>
               <p className="text-xs text-linear-text-secondary mt-1">
-                Zero-Trust cryptographic security, TLS encryption, OS-standard trust store, and PIN brute-force defense.
+                Verify the local bridge certificate and manage paired sessions.
               </p>
             </div>
 
@@ -1581,7 +1588,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Lock size={15} className="text-emerald-400" />
-                  <h3 className="text-xs font-semibold text-white">Transport Layer Security (TLS / HTTPS & WSS)</h3>
+                  <h3 className="text-xs font-semibold text-white">Bridge certificate</h3>
                 </div>
                 <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                   {bridgeTrust?.state === 'trusted' ? 'Bridge identity verified' : bridgeTrust?.state || 'Checking'}
@@ -1605,14 +1612,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
               <div className="bg-black/40 border border-white/5 rounded-lg p-2.5 flex items-center justify-between gap-2">
                 <div className="flex flex-col gap-0.5 overflow-hidden">
                   <span className="text-xs font-mono uppercase text-linear-text-tertiary">SHA-256 Certificate Fingerprint</span>
-                  <span className="text-[13px] font-mono text-linear-text-primary truncate">
-                    {bridgeTrust?.current || certFingerprint || 'Calculating on bridge startup...'}
+                  <span className="text-[13px] font-mono text-linear-text-primary break-all">
+                    {certFingerprint || 'Calculating on bridge startup...'}
                   </span>
                 </div>
                 {certFingerprint && (
                   <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(certFingerprint);
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(certFingerprint);
+                      } catch {
+                        setBridgeTrustNotice('Could not copy the fingerprint. Select the text and copy it manually.');
+                        return;
+                      }
+                      setBridgeTrustNotice(null);
                       setCopiedFingerprint(true);
                       setTimeout(() => setCopiedFingerprint(false), 2000);
                     }}
@@ -1625,33 +1638,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
               </div>
             </div>
 
-            {/* Defense In Depth Metrics Grid */}
-            <div className="linear-card rounded-lg p-4 flex flex-col gap-2.5 text-xs">
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">OS Trust Store Path</span>
-                <span className="font-mono text-linear-text-primary text-[13px]">~/.config/soko/trust_store.json (0600)</span>
+            {bridgeTrust?.state === 'changed' && bridgeTrust.trusted && (
+              <div className="linear-card p-5">
+                <h3>Previously trusted fingerprint</h3>
+                <p className="font-mono break-all text-linear-text-secondary mt-2">{bridgeTrust.trusted}</p>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">PIN Brute-Force Defense</span>
-                <span className="font-mono text-emerald-400">Progressive Backoff (3/5/10 attempts)</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">Bearer Token Lifecycle</span>
-                <span className="font-mono text-linear-text-primary">30-Day TTL + Automated Refresh Rotation</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">CORS & Host Hardening</span>
-                <span className="font-mono text-linear-text-primary">DNS Rebinding Protection (Strict Origins)</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-linear-text-secondary">Replay Protection</span>
-                <span className="font-mono text-emerald-400">Monotonic Nonces (Strict)</span>
-              </div>
-              <div className="flex justify-between py-1.5">
-                <span className="text-linear-text-secondary">Cipher Suite</span>
-                <span className="font-mono text-linear-text-primary">AES-256-GCM + X25519 + TLS 1.3</span>
-              </div>
-            </div>
+            )}
 
             {/* Revoke All Sessions Card */}
             <div className="linear-card rounded-lg p-5 flex flex-col gap-3 border-rose-500/20">
@@ -1699,13 +1691,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         {activeTab === 'mascot' && (
           <div className="settings-page flex flex-col gap-6">
             <div>
-              <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">Mascot & Dynamic Island</h2>
+              <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">Mascot &amp; island</h2>
               <p className="text-xs text-linear-text-secondary mt-1">
-                Customize Soko's mascot character pack, atmospheric state backgrounds, ambient idle behavior, and interactive HUD morphing.
+                Choose a companion and see how it reacts as you work.
               </p>
             </div>
 
-            {/* Character Selection & Custom Import System */}
+            <MascotPreview tracking={cursorTrackingEnabled} onToggle={handleToggleCursorTracking} />
             <div className="linear-card rounded-lg p-5">
               <CharacterSelector />
             </div>
@@ -1713,37 +1705,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
             <div className="linear-card rounded-lg p-5 flex flex-col gap-4">
               <div className="flex items-center justify-between pb-3 border-b border-white/5">
                 <div>
-                  <h3 className="text-xs font-semibold text-white">Idle Mascot Orb Mode</h3>
+                  <h3 className="text-xs font-semibold text-white">Idle mascot</h3>
                   <p className="text-[13px] text-linear-text-tertiary mt-0.5">
-                    When inactive, removes controls and leaves an enlarged, living Soko mascot orb.
+                    Show just the mascot when the island is inactive.
                   </p>
                 </div>
                 <button
                   onClick={() => {
-                    window.dispatchEvent(new CustomEvent('soko:preview-mascot-mode'));
-                    onClose?.();
+                    if (window.electronAPI?.closeSettings) {
+                      localStorage.setItem('soko_preview_mascot', String(Date.now()));
+                      onClose?.();
+                    } else {
+                      onClose?.();
+                      setTimeout(() => window.dispatchEvent(new CustomEvent('soko:preview-mascot-mode')), 100);
+                    }
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#5E6AD2]/15 hover:bg-[#5E6AD2]/30 text-[#7C88E8] hover:text-white text-xs font-medium border border-[#5E6AD2]/30 active:scale-95 transition-all shadow-sm"
+                  className="linear-button-secondary shrink-0"
                   title="Close settings and preview enlarged mascot orb now"
                 >
-                  Test Mascot Orb Now
+                  Try on desktop
                 </button>
               </div>
 
               <div className="flex flex-col gap-2">
                 <label className="text-xs font-medium text-linear-text-secondary">
-                  Auto-Contract Inactivity Delay
+                  Show after
                 </label>
                 <div className="grid grid-cols-5 gap-2">
                   {[
-                    { label: '30s (Quick)', val: 30000 },
-                    { label: '1m (Default)', val: 60000 },
-                    { label: '2m', val: 120000 },
-                    { label: '5m', val: 300000 },
+                    { label: '30 sec', val: 30000 },
+                    { label: '1 min', val: 60000 },
+                    { label: '2 min', val: 120000 },
+                    { label: '5 min', val: 300000 },
                     { label: 'Disabled', val: 0 },
                   ].map((opt) => (
                     <button
                       key={opt.label}
+                      aria-pressed={mascotIdleTimeout === opt.val}
                       onClick={() => {
                         setMascotIdleTimeout(opt.val);
                         localStorage.setItem('soko_idle_timeout', String(opt.val));
@@ -1751,7 +1749,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                       }}
                       className={`py-2 px-2 rounded-lg text-center font-mono text-[13px] transition-all border ${
                         mascotIdleTimeout === opt.val
-                          ? 'bg-[#5E6AD2] text-white font-semibold border-[#5E6AD2] shadow-[0_0_12px_rgba(94,106,210,0.4)]'
+                          ? 'bg-emerald-400/10 text-emerald-300 font-semibold border-emerald-400/30'
                           : 'bg-white/[0.03] hover:bg-white/[0.08] text-white/70 hover:text-white border-white/[0.08]'
                       }`}
                     >
@@ -1761,44 +1759,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                 </div>
               </div>
 
-              {/* Reactive Cursor Eye Tracking Toggle */}
-              <div className="pt-3 border-t border-white/5 flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs font-semibold text-white">Interactive Eye Cursor Tracking</h3>
-                  <p className="text-[13px] text-linear-text-tertiary mt-0.5">
-                    Soko's eyes and head organically follow your cursor as you move across the Island HUD.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleToggleCursorTracking}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    cursorTrackingEnabled ? 'bg-[#5E6AD2]' : 'bg-white/10'
-                  }`}
-                  role="switch"
-                  aria-label="Interactive eye cursor tracking"
-                  aria-checked={cursorTrackingEnabled}
-                  title="Toggle reactive cursor eye tracking"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      cursorTrackingEnabled ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <div className="bg-white/[0.02] border border-white/5 rounded-lg p-3 text-[13px] text-linear-text-tertiary flex flex-col gap-1.5 font-mono">
-                <div className="flex items-center gap-1.5 text-white/90 font-sans font-medium">
-                  <Sparkles size={12} className="text-emerald-400" />
-                  <span>How Ambient Idle Mode Works:</span>
-                </div>
-                <p>• After the selected idle duration without mouse interactions, the island contracts to a 68×64px circular orb.</p>
-                <p>• Status indicators & buttons fade away, leaving only Soko's face enlarged to 56px.</p>
-                <p>• Soko's eyes naturally follow your mouse around the island with smooth 3D visor physics and organic blinks.</p>
-                <p>• Hovering your mouse, clicking, or receiving any incoming notification immediately wakes Soko up and restores the full pill.</p>
-              </div>
+              <p className="text-[13px] text-linear-text-secondary">Move the pointer over the mascot to wake the island.</p>
             </div>
           </div>
         )}
@@ -1807,9 +1768,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         {activeTab === 'updates' && (
           <div className="settings-page flex flex-col gap-6">
             <div>
-              <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">Auto-Updates & Version Feed</h2>
+              <h2 className="text-base font-semibold text-linear-text-primary tracking-tight">Updates</h2>
               <p className="text-xs text-linear-text-secondary mt-1">
-                Continuous build updates, version synchronization, and zero-rate-limit Gist distribution.
+                Check for a new version of Soko and manage your update feed.
               </p>
             </div>
 
@@ -1852,9 +1813,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
               </div>
 
               {/* Status Banner */}
-              {updateInfo && (
-                <div className="mt-2">
-                  {updateInfo.hasUpdate ? (
+              {updateInfo && !isCheckingUpdate && (
+                <div className="mt-2" role="status">
+                  {updateInfo.checkFailed ? (
+                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 flex items-center gap-2 text-amber-200 text-xs">
+                      <AlertCircle size={15} />
+                      <span>Could not check for updates. Check your connection or feed URL and try again.</span>
+                    </div>
+                  ) : updateInfo.hasUpdate ? (
                     <div className="bg-amber-500/10 border border-amber-500/25 rounded-lg p-3.5 flex flex-col gap-2.5">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 text-amber-400 text-xs font-medium">
@@ -1952,27 +1918,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
             {/* Gist Feed Configuration */}
             <div className="linear-card rounded-xl p-5 flex flex-col gap-4 border border-white/10 bg-[#121417]">
               <div>
-                <h3 className="text-sm font-semibold text-white tracking-tight">GitHub Gist Auto-Update Feed</h3>
+                <h3 className="text-sm font-semibold text-white tracking-tight">Update feed</h3>
                 <p className="text-xs text-linear-text-secondary mt-1">
-                  Soko uses a public GitHub Gist (<span className="font-mono text-emerald-400">soko-version.json</span>) for instantaneous, rate-limit-free version updates without hitting GitHub API restrictions.
+                  Soko checks this feed first, then GitHub Releases if needed. Clear the field and save to restore the default feed.
                 </p>
               </div>
 
               <div className="flex flex-col gap-2">
-                <label className="text-xs font-medium text-linear-text-secondary">
-                  Raw Gist Feed URL (Optional custom endpoint)
+                <label htmlFor="update-feed" className="text-xs font-medium text-linear-text-secondary">
+                  Feed URL
                 </label>
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    id="update-feed"
                     value={feedUrlInput}
-                    onChange={(e) => setFeedUrlInput(e.target.value)}
+                    onChange={(e) => { setFeedUrlInput(e.target.value); setFeedSaved(false); }}
                     placeholder="https://gist.githubusercontent.com/.../raw/soko-version.json"
                     className="linear-input flex-1 text-xs font-mono py-2"
                   />
                   <button
+                    disabled={isCheckingUpdate}
                     onClick={() => {
                       autoUpdateService.setFeedUrl(feedUrlInput);
+                      setFeedUrlInput(autoUpdateService.getFeedUrl());
+                      setUpdateInfo(null);
                       setFeedSaved(true);
                       setTimeout(() => setFeedSaved(false), 2000);
                     }}
@@ -1982,13 +1952,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
                     {feedSaved ? 'Saved' : 'Save Feed'}
                   </button>
                 </div>
-              </div>
-
-              <div className="bg-black/30 border border-white/5 rounded-lg p-3 text-[13px] text-linear-text-tertiary flex flex-col gap-1.5 font-mono">
-                <span className="text-white/80 font-medium font-sans">How Gist Secrets Work:</span>
-                <p>1. In GitHub repo Settings &gt; Secrets, add <span className="text-linear-brand">GIST_SECRET</span> (a Personal Access Token with gist scope).</p>
-                <p>2. On every build, GitHub Actions automatically updates the Gist with new binary links.</p>
-                <p>3. Clients query the raw Gist URL instantly with zero API rate limits or authentication.</p>
               </div>
             </div>
           </div>

@@ -12,6 +12,7 @@ export interface UpdatePlatformDownloads {
 }
 
 export interface UpdateInfo {
+  checkFailed: boolean;
   hasUpdate: boolean;
   currentVersion: string;
   latestVersion: string;
@@ -56,8 +57,9 @@ class AutoUpdateService {
   }
 
   public setFeedUrl(url: string) {
-    this.feedUrl = url.trim();
-    if (this.feedUrl) {
+    this.lastUpdateInfo = null;
+    this.feedUrl = url.trim() || DEFAULT_FEED_URL;
+    if (this.feedUrl !== DEFAULT_FEED_URL) {
       localStorage.setItem('soko_update_feed_url', this.feedUrl);
     } else {
       localStorage.removeItem('soko_update_feed_url');
@@ -79,6 +81,7 @@ class AutoUpdateService {
   }
 
   public async checkForUpdates(): Promise<UpdateInfo> {
+    let receivedVersion = false;
     let latestVersion = this.currentVersion;
     let releaseNotes = '';
     let releaseUrl = `https://github.com/${DEFAULT_REPO}/releases/latest`;
@@ -92,7 +95,11 @@ class AutoUpdateService {
         const res = await fetch(this.feedUrl, { cache: 'no-cache' });
         if (res.ok) {
           const data = await res.json();
-          latestVersion = data.version || latestVersion;
+          if (typeof data.version !== 'string' || !/^v?\d+(\.\d+)+$/.test(data.version)) {
+            throw new Error('Update feed did not include a valid version');
+          }
+          latestVersion = data.version.replace(/^v/, '');
+          receivedVersion = true;
           releaseNotes = data.releaseNotes || '';
           releaseUrl = data.releaseUrl || releaseUrl;
           releaseTag = data.releaseTag || `v${latestVersion}`;
@@ -122,7 +129,8 @@ class AutoUpdateService {
           const ghData = await ghRes.json();
           const tag = ghData.tag_name || '';
           const cleanTag = tag.replace(/^v/, '');
-          if (cleanTag) {
+          if (/^\d+(\.\d+)+$/.test(cleanTag)) {
+            receivedVersion = true;
             latestVersion = cleanTag;
             releaseTag = tag;
             releaseNotes = ghData.body || '';
@@ -161,6 +169,7 @@ class AutoUpdateService {
     const hasUpdate = compareVersions(latestVersion, this.currentVersion) > 0;
 
     const info: UpdateInfo = {
+      checkFailed: !receivedVersion,
       hasUpdate,
       currentVersion: this.currentVersion,
       latestVersion,

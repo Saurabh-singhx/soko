@@ -39,6 +39,7 @@ const fs = require('fs');
 const os = require('os');
 const { createBridgeCertificateTrust } = require('./bridge-certificate.cjs');
 const { checkBridgeAlive } = require('./bridge-health.cjs');
+const { ISLAND_HOST, createIslandResizer } = require('./island-size.cjs');
 
 let bridgeCertificateTrust = null;
 
@@ -140,7 +141,8 @@ if (process.platform === 'linux') {
   const hasX11 = Boolean(process.env.DISPLAY);
   const isWaylandSession = Boolean(process.env.WAYLAND_DISPLAY) || process.env.XDG_SESSION_TYPE === 'wayland';
   const forceWayland = process.env.SOKO_WAYLAND === '1' || process.argv.includes('--wayland');
-  const targetPlatform = (!hasX11 && isWaylandSession) || forceWayland ? 'wayland' : 'x11';
+  const targetPlatform = app.commandLine.getSwitchValue('ozone-platform') ||
+    ((!hasX11 && isWaylandSession) || forceWayland ? 'wayland' : 'x11');
 
   app.commandLine.appendSwitch('ozone-platform', targetPlatform);
   if (targetPlatform === 'wayland') {
@@ -186,10 +188,10 @@ try {
 }
 
 let islandWindow = null;
+let resizeIsland;
 let settingsWindow = null;
 let tray = null;
 let bridgeProcess = null;
-let islandX = 0;
 let islandY = 0;
 let islandCenterX = 0;
 let currentIslandWidth = 330;
@@ -213,13 +215,24 @@ function broadcastUpdateStatus(payload) {
   } catch {}
 }
 
+// The visible region stays centered within the host. Keep monitor selection
+// and edge clamping relative to the visible island, even when it is asleep.
+function islandPosition(width = resizeIsland?.usesShape ? islandWindow.getContentSize()[0] : currentIslandWidth) {
+  return { x: Math.round(islandCenterX - width / 2), y: Math.round(islandY) };
+}
+
+function restoreIslandPosition() {
+  const { x, y } = islandPosition();
+  islandWindow.setPosition(x, y, false);
+}
+
 function getTargetDisplay() {
   if (islandWindow && !islandWindow.isDestroyed()) {
     try {
       const bounds = islandWindow.getBounds();
       return screen.getDisplayNearestPoint({
         x: bounds.x + Math.round(bounds.width / 2),
-        y: bounds.y + Math.round(bounds.height / 2),
+        y: bounds.y + Math.round(currentIslandHeight / 2),
       });
     } catch {}
   }
@@ -238,12 +251,10 @@ function recenterIslandWindow(reason = 'manual') {
     islandCenterX = Math.round(workX + workWidth / 2);
     const isTopTaskbar = workY > targetDisplay.bounds.y;
     islandY = isTopTaskbar ? Math.round(workY + 4) : Math.max(workY + 4, 8);
-    islandX = Math.round(islandCenterX - currentIslandWidth / 2);
   } else {
     // Preserve custom relative offset clamped to new display bounds
     const targetCenterX = Math.round(workX + workWidth / 2 + userRelativeOffsetX);
-    islandCenterX = targetCenterX;
-    islandX = Math.round(islandCenterX - currentIslandWidth / 2);
+    const targetX = Math.round(targetCenterX - currentIslandWidth / 2);
     islandY = Math.round(workY + userRelativeOffsetY);
 
     // Strict boundary clamping with 8px margin
@@ -252,19 +263,21 @@ function recenterIslandWindow(reason = 'manual') {
     const minY = workY + 4;
     const maxY = workY + workHeight - currentIslandHeight - 8;
 
-    islandX = Math.max(minX, Math.min(maxX, islandX));
+    const islandX = Math.max(minX, Math.min(maxX, targetX));
     islandY = Math.max(minY, Math.min(maxY, islandY));
     islandCenterX = Math.round(islandX + currentIslandWidth / 2);
   }
 
   try {
-    islandWindow.setBounds({
-      x: islandX,
-      y: islandY,
-      width: currentIslandWidth,
-      height: currentIslandHeight,
-    }, false);
-    console.log(`[Display] Island repositioned (${reason}): display=${targetDisplay.id}, bounds=[${islandX}, ${islandY}, ${currentIslandWidth}x${currentIslandHeight}]`);
+    const position = islandPosition();
+    if (resizeIsland.usesShape) {
+      islandWindow.setPosition(position.x, position.y, false);
+      // Rebuild the native region at the new display scale.
+      resizeIsland(currentIslandWidth, currentIslandHeight);
+    } else {
+      islandWindow.setBounds({ ...position, width: currentIslandWidth, height: currentIslandHeight }, false);
+    }
+    console.log(`[Display] Island repositioned (${reason}): display=${targetDisplay.id}`, islandWindow.getBounds());
   } catch (err) {
     console.warn('[Display] setBounds error:', err.message);
   }
@@ -404,10 +417,12 @@ function createIslandWindow() {
   currentDisplayId = primaryDisplay.id;
   const { x: workX, y: workY, width: workWidth } = primaryDisplay.workArea;
 
-  currentIslandWidth = 380;
-  currentIslandHeight = 64;
+  const useShape = process.platform === 'win32' ||
+    (process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'x11');
+  currentIslandWidth = 252;
+  currentIslandHeight = 62;
+  const size = useShape ? ISLAND_HOST : { width: currentIslandWidth, height: currentIslandHeight };
   islandCenterX = Math.round(workX + workWidth / 2);
-  islandX = Math.round(islandCenterX - currentIslandWidth / 2);
   const isTopTaskbar = workY > primaryDisplay.bounds.y;
   islandY = isTopTaskbar ? Math.round(workY + 4) : Math.max(workY + 4, 8);
 
@@ -415,10 +430,8 @@ function createIslandWindow() {
 
   islandWindow = new BrowserWindow({
     title: 'Soko Dynamic Island',
-    width: currentIslandWidth,
-    height: currentIslandHeight,
-    x: islandX,
-    y: islandY,
+    ...size,
+    ...islandPosition(size.width),
     type: windowType,
     frame: false,
     transparent: true,
@@ -438,6 +451,10 @@ function createIslandWindow() {
     },
   });
 
+  resizeIsland = createIslandResizer(islandWindow, islandPosition, useShape);
+  // Limit input before the first show, including the startup timeout path.
+  if (useShape) resizeIsland(currentIslandWidth, currentIslandHeight);
+
   try {
     islandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   } catch {}
@@ -453,7 +470,7 @@ function createIslandWindow() {
     if (hasShown || !islandWindow || islandWindow.isDestroyed()) return;
     hasShown = true;
     try {
-      islandWindow.setPosition(islandX, islandY, false);
+      restoreIslandPosition();
     } catch {}
     if (islandWindow.isMinimized()) islandWindow.restore();
     islandWindow.show();
@@ -597,7 +614,7 @@ function createTray() {
           if (islandWindow && !islandWindow.isDestroyed()) {
             if (islandWindow.isMinimized()) islandWindow.restore();
             try {
-              islandWindow.setPosition(islandX, islandY, false);
+              restoreIslandPosition();
             } catch {}
             islandWindow.show();
             islandWindow.focus();
@@ -664,7 +681,7 @@ if (!gotTheLock) {
     if (islandWindow && !islandWindow.isDestroyed()) {
       if (islandWindow.isMinimized()) islandWindow.restore();
       try {
-        islandWindow.setPosition(islandX, islandY, false);
+        restoreIslandPosition();
       } catch {}
       islandWindow.show();
       islandWindow.focus();
@@ -869,10 +886,9 @@ ipcMain.handle('soko:get-version', () => {
 ipcMain.on('soko:set-ignore-mouse-events', (event, { ignore, forward }) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (win && !win.isDestroyed()) {
-    // On Linux (X11 & Wayland), forward: true is NOT supported by Chromium/Electron.
-    // Calling setIgnoreMouseEvents(true) permanently disables all mouse events on the window,
-    // breaking all hover, clicks, and dragging. The window bounds are already tightly fitted
-    // to the capsule via soko:set-window-size, so keep mouse events active on Linux.
+    // The native region already limits input. Avoid resetting it during a
+    // transition, especially on X11 where mouse forwarding is unavailable.
+    if (win === islandWindow && resizeIsland?.usesShape) return;
     if (process.platform === 'linux') {
       win.setIgnoreMouseEvents(false);
       return;
@@ -881,44 +897,13 @@ ipcMain.on('soko:set-ignore-mouse-events', (event, { ignore, forward }) => {
   }
 });
 
-ipcMain.on('soko:set-window-size', (_event, { width, height }) => {
-  if (islandWindow && !islandWindow.isDestroyed()) {
-    // Dynamically resize physical window bounds matching active island content (compact, sleep, notification, popover)
-    // Horizontal center (islandCenterX) remains pinned so island NEVER jumps or drifts
-    const targetW = Math.max(68, Math.min(800, Math.round(width || currentIslandWidth)));
-    const targetH = Math.max(50, Math.min(800, Math.round(height || currentIslandHeight)));
-    if (targetW === currentIslandWidth && targetH === currentIslandHeight) {
-      return;
-    }
+ipcMain.on('soko:set-window-size', (event, { width, height }) => {
+  if (!islandWindow || islandWindow.isDestroyed() || event.sender !== islandWindow.webContents) return;
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return;
 
-    const widthChanged = targetW !== currentIslandWidth;
-    currentIslandWidth = targetW;
-    currentIslandHeight = targetH;
-
-    if (widthChanged) {
-      // Horizontal width changed (e.g. sleep orb <-> awake mode)
-      islandX = Math.round(islandCenterX - currentIslandWidth / 2);
-      try {
-        islandWindow.setBounds({
-          x: islandX,
-          y: islandY,
-          width: currentIslandWidth,
-          height: currentIslandHeight,
-        }, false);
-      } catch (e) {
-        console.warn('[Soko Desktop] setBounds error:', e.message);
-      }
-    } else {
-      // Width is identical (opening/closing popovers, vertical sizing)
-      // setSize modifies height without sending X/Y coordinates to X11/Wayland compositors,
-      // completely eliminating window repositioning flicker!
-      try {
-        islandWindow.setSize(currentIslandWidth, currentIslandHeight, false);
-      } catch (e) {
-        console.warn('[Soko Desktop] setSize error:', e.message);
-      }
-    }
-  }
+  currentIslandWidth = Math.max(68, Math.min(800, Math.round(width)));
+  currentIslandHeight = Math.max(50, Math.min(800, Math.round(height)));
+  resizeIsland(currentIslandWidth, currentIslandHeight);
 });
 
 ipcMain.on('soko:move-window', (_event, { deltaX, deltaY }) => {
@@ -926,15 +911,13 @@ ipcMain.on('soko:move-window', (_event, { deltaX, deltaY }) => {
     hasUserMovedIsland = true;
     islandCenterX += deltaX;
     islandY += deltaY;
-    const newX = Math.round(islandCenterX - currentIslandWidth / 2);
-    islandX = newX;
 
     const targetDisplay = getTargetDisplay();
     const { x: workX, y: workY, width: workWidth } = targetDisplay.workArea;
     userRelativeOffsetX = islandCenterX - Math.round(workX + workWidth / 2);
     userRelativeOffsetY = islandY - workY;
 
-    islandWindow.setPosition(newX, Math.round(islandY), false);
+    restoreIslandPosition();
   }
 });
 

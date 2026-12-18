@@ -269,6 +269,44 @@ console.log('\n[Suite 2/4] GeneralSettings Component Rendering & Accessibility')
   });
 }
 
+{
+  const character = { capabilities: { supportsCursorTracking: true } };
+  const { MascotPreview } = loadTsxModule('src/features/settings/components/MascotPreview.tsx', {
+    env: createMockBrowserEnv(),
+    mocks: {
+      'src/characters/registry.ts': { getActiveCharacter: () => character },
+      'src/characters/CharacterHost.tsx': {
+        CharacterHost: ({ mood, enableCursorTracking }) => React.createElement('span', {
+          'data-mood': mood, 'data-tracking': String(enableCursorTracking),
+        }),
+      },
+      'src/components/common/IslandErrorBoundary.tsx': { IslandErrorBoundary: ({ children }) => children },
+    },
+  });
+  const render = tracking => ReactDOMServer.renderToStaticMarkup(
+    React.createElement(MascotPreview, { tracking, onToggle: () => {} })
+  );
+
+  test('Preview starts in Idle, offers all six reactions and respects the cursor preference', () => {
+    for (const tracking of [false, true]) {
+      const html = render(tracking);
+      assert.match(html, /data-mood="idle"/);
+      assert.ok(html.includes(`data-tracking="${tracking}"`));
+      assert.ok(html.includes(`aria-checked="${tracking}"`));
+      assert.match(html, /aria-pressed="true">Idle<\/button>/);
+      assert.deepEqual(Array.from(html.matchAll(/aria-pressed="false">([a-z]+)<\/button>/gi), match => match[1]),
+        ['Thinking', 'Working', 'Music', 'Happy', 'Sleep']);
+    }
+  });
+
+  test('Preview disables cursor tracking for a fixed-gaze character', () => {
+    character.capabilities.supportsCursorTracking = false;
+    const html = render(true);
+    assert.match(html, /role="switch"[^>]*disabled=""[^>]*aria-checked="false"/);
+    assert.match(html, /data-tracking="false"/);
+  });
+}
+
 // 3. NotificationBanner privacy preview tests
 console.log('\n[Suite 3/4] NotificationBanner Message Preview Privacy');
 {
