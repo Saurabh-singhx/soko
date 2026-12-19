@@ -228,6 +228,68 @@ async function main() {
     assert.equal(mapped.reasoningSteps.at(-1).title, 'Regression tests passed.');
     assert.equal(mapped.reasoningSteps.length, 4);
   });
+  await test('Leaving history while paused restores the live board without retaining a selection', async () => {
+    const paused = new SwarmDataEngine();
+    await paused.syncLiveTelemetry();
+    const ids = () => paused.state.clusters.flatMap(c => c.agents.map(a => a.id));
+    const live = ids();
+    assert(live.length > 1);
+    paused.selectAgent('codex-slow');
+    await paused.loadSession('codex-slow', { mode: 'history' });
+    assert.deepEqual(ids(), ['codex-slow']);
+    paused.setViewMode('live');
+    assert.deepEqual(ids(), live);
+    assert.equal(paused.state.selectedAgent, null);
+    assert.equal(paused.state.isRunning, false);
+  });
+  await test('A failed history request clears the previous transcript and permits retry', async () => {
+    const history = new SwarmDataEngine();
+    await history.loadSession('codex-slow', { mode: 'history' });
+    const original = connectionService.fetchSessionTranscript;
+    try {
+      connectionService.fetchSessionTranscript = async () => ({ success: false });
+      await history.loadSession('claude-claude-a');
+      assert(history.state.historyError);
+      assert.equal(history.state.activeSession, null);
+      assert.equal(history.state.loadingSessionId, null);
+      assert.deepEqual(history.state.clusters, []);
+      assert.deepEqual(history.state.turns, []);
+    } finally { connectionService.fetchSessionTranscript = original; }
+    await history.loadSession('claude-claude-a');
+    assert.equal(history.state.historyError, null);
+    assert.equal(history.state.rootSessionId, 'claude-claude-a');
+  });
+  await test('New activity updates cards and clears approvals immediately without repeating the same action', async () => {
+    const live = new SwarmDataEngine();
+    await live.syncLiveTelemetry();
+    live.state.isRunning = true;
+    live.syncLiveTelemetry = async () => {};
+    const before = live.state.clusters;
+    const event = { sessionId: 'codex-slow', status: 'waiting', detail: 'Review changes' };
+    live.handleExternalAgentActivity(event);
+    assert(live.findAgent(event.sessionId).actionRequired);
+    const update = { ...event, status: 'working', tokensUsed: 970, detail: 'Running tests' };
+    live.handleExternalAgentActivity(update);
+    live.handleExternalAgentActivity(update);
+    const agent = live.findAgent(event.sessionId);
+    assert.notEqual(live.state.clusters, before);
+    assert.equal(agent.totalTokens, 970);
+    assert(!agent.actionRequired);
+    assert.equal(agent.reasoningSteps.filter(step => step.title === update.detail).length, 1);
+  });
+  await test('A late startup snapshot cannot overwrite a newer socket update', async () => {
+    const original = globalThis.fetch;
+    try {
+      let resolve;
+      globalThis.fetch = () => new Promise(r => { resolve = r; });
+      const snapshot = connectionService.fetchAgentActivity();
+      connectionService.handleInboundPacket({ magic: 'SK', packetType: 'AGENT_ACTIVITY_STATUS',
+        payload: { status: 'working', sessionId: 'live' } });
+      resolve(Response.json({ status: 'idle' }));
+      assert.equal((await snapshot).sessionId, 'live');
+      assert.equal(connectionService.getAgentActivity().sessionId, 'live');
+    } finally { globalThis.fetch = original; }
+  });
   await test('Large Codex sessions keep latest token counts even when tail exceeds 512KB', () => {
     const hugeOutput = 'z'.repeat(600000);
     write('codex/rollout-large-tokens.jsonl', [

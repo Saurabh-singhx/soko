@@ -478,11 +478,14 @@ class ConnectionManager {
   }
 
   public async fetchAgentActivity(): Promise<AgentActivityStatus> {
+    const before = this.agentActivity;
     const httpBase = this.bridgeUrl.replace(/^ws/, 'http');
     try {
       const res = await fetch(`${httpBase}/api/agent-activity`);
       if (res.ok) {
         const data: AgentActivityStatus = await res.json();
+        // The socket may have delivered a newer event or disconnected during startup.
+        if (this.agentActivity !== before) return this.agentActivity;
         this.agentActivity = data;
         this.agentActivityListeners.forEach((l) => l(data));
         return data;
@@ -820,9 +823,11 @@ class ConnectionManager {
    */
   private initWebSocket() {
     try {
-      this.ws = new WebSocket(this.bridgeUrl);
+      const socket = new WebSocket(this.bridgeUrl);
+      this.ws = socket;
 
-      this.ws.onopen = () => {
+      socket.onopen = () => {
+        if (this.ws !== socket) return;
         this.isBridgeConnected = true;
         this.notifyStatus();
         this.notifyBridge();
@@ -834,7 +839,8 @@ class ConnectionManager {
         this.scanForDevices().catch(() => {});
       };
 
-      this.ws.onmessage = (event) => {
+      socket.onmessage = (event) => {
+        if (this.ws !== socket) return;
         try {
           const packet: SokoPacketEnvelope = JSON.parse(event.data);
           this.handleInboundPacket(packet);
@@ -843,15 +849,19 @@ class ConnectionManager {
         }
       };
 
-      this.ws.onclose = () => {
+      socket.onclose = () => {
+        if (this.ws !== socket) return;
         this.isBridgeConnected = false;
         this.updateAudioStatus({});
+        this.agentActivity = {agent: null, name: null, status: 'idle', detail: '', message: '', timestamp: Date.now()};
+        this.agentActivityListeners.forEach(listener => listener(this.agentActivity));
         this.stopHeartbeat();
         this.notifyBridge();
         this.scheduleReconnect();
       };
 
-      this.ws.onerror = () => {
+      socket.onerror = () => {
+        if (this.ws !== socket) return;
         this.isBridgeConnected = false;
         this.notifyBridge();
         if (typeof window === 'undefined' || !window.electronAPI) {

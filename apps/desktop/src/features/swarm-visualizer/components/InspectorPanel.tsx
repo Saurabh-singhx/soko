@@ -17,9 +17,9 @@ import {
   MessageSquare,
   Archive,
   Bot,
-  Activity,
   GitBranch,
 } from 'lucide-react';
+import { ActivityTimeline, AgentStatus, ProviderIcon, providerName, shortId } from './ActivityBoard';
 import { SwarmAgent } from '../types';
 import { ReasoningStepsViewer } from './ReasoningStepsViewer';
 import { StateDiffViewer } from './StateDiffViewer';
@@ -57,6 +57,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [showPromptInput, setShowPromptInput] = useState(false);
 
   // Interaction feedback states
+  const [copyFailed, setCopyFailed] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [copiedSession, setCopiedSession] = useState(false);
   const [approvalFeedback, setApprovalFeedback] = useState<'idle' | 'approving' | 'approved'>('idle');
@@ -115,10 +116,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   const activeAgent = agent;
 
-  const handleCopyId = () => {
-    navigator.clipboard?.writeText(activeAgent.id)?.catch?.(() => {});
-    setCopiedId(true);
-    setTimeout(() => setCopiedId(false), 1800);
+  const handleCopyId = async () => {
+    try {
+      await navigator.clipboard.writeText(activeAgent.sessionId || activeAgent.id);
+      setCopiedId(true);
+    } catch {
+      setCopyFailed(true);
+    }
+    setTimeout(() => { setCopiedId(false); setCopyFailed(false); }, 1800);
   };
 
   const handleCopySession = (sessionId: string) => {
@@ -175,118 +180,47 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   // CLI subagents are observational sessions. Keep their inspector visual and
   // status-focused instead of exposing raw transcript, tool, or terminal text.
   if (activeAgent.isSubagent || activeAgent.provider) {
-    const isActive = ['working', 'active', 'thinking'].includes(activeAgent.status);
-    const isComplete = activeAgent.status === 'completed';
-    const childCount = allAgents.filter((candidate) => candidate.parentSessionId === activeAgent.sessionId).length;
-    const statusTone = isComplete
-      ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10'
-      : isActive
-        ? 'text-cyan-200 border-cyan-400/40 bg-cyan-500/10'
-        : 'text-slate-300 border-slate-600/40 bg-slate-700/20';
-
+    const id = activeAgent.sessionId || activeAgent.id;
+    const parent = activeAgent.parentSessionId && allAgents.find(a => a.sessionId === activeAgent.parentSessionId);
+    const workers = allAgents.filter(a => a.parentSessionId === id);
+    const recent = activeAgent.reasoningSteps.slice(-12).reverse();
     return (
-      <aside className={`w-full h-full flex flex-col bg-[#0B0F19] border-l border-[#1A2234] text-slate-200 overflow-hidden ${className}`}>
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[#1A2234] bg-[#0E1322]/80 shrink-0">
-          <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-cyan-300" />
-            <h2 className="text-sm font-semibold text-slate-100">Session details</h2>
+      <aside className="activity-details">
+        <header>
+          <ProviderIcon provider={activeAgent.provider} />
+          <div><h2>{providerName(activeAgent)}</h2>
+            <span>{activeAgent.isSubagent ? 'Worker' : 'Primary agent'}{activeAgent.model && ' · ' + activeAgent.model}</span>
           </div>
-          {onClose && (
-            <button type="button" onClick={onClose} className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/60" title="Close inspector">
-              <X className="w-4 h-4" />
+          <button type="button" onClick={onClose} aria-label="Close inspector" title="Close inspector"><X size={17} /></button>
+        </header>
+        <div className="activity-details-body">
+          <div className="activity-identity">
+            <AgentStatus status={activeAgent.status} />
+            <button type="button" onClick={handleCopyId} aria-label="Copy full session ID" title={id}>
+              <code>{copyFailed ? 'Copy failed' : copiedId ? 'Copied' : shortId(id)}</code>
+              {copiedId ? <Check size={13}/> : <Copy size={13}/>}
             </button>
-          )}
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
-          <div className="relative overflow-hidden rounded-2xl border border-cyan-400/20 bg-gradient-to-br from-cyan-950/50 via-[#101725] to-indigo-950/40 p-5">
-            <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-cyan-400/10 blur-2xl" />
-            <div className="relative flex flex-col items-center text-center">
-              <div className={`relative mb-4 flex h-20 w-20 items-center justify-center rounded-3xl border ${statusTone}`}>
-                <Bot className={`h-9 w-9 ${isActive ? 'text-cyan-200' : isComplete ? 'text-emerald-300' : 'text-slate-300'}`} />
-                <span className={`absolute -right-1 -top-1 h-4 w-4 rounded-full border-2 border-[#111827] ${isComplete ? 'bg-emerald-400' : isActive ? 'bg-cyan-300' : 'bg-slate-500'}`} />
-              </div>
-              <h3 className="max-w-full break-words text-lg font-semibold text-white">
-                {activeAgent.role || activeAgent.name || 'Agent'}
-              </h3>
-              <span className={`mt-2 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-medium capitalize ${statusTone}`}>
-                <span className={`h-1.5 w-1.5 rounded-full ${isComplete ? 'bg-emerald-400' : isActive ? 'bg-cyan-300' : 'bg-slate-400'}`} />
-                {activeAgent.status === 'awaiting_approval' ? 'Needs attention' : activeAgent.status}
-              </span>
-
-              <div className="mt-6 flex w-full items-center justify-center gap-3">
-                <div className="min-w-0 rounded-lg border border-white/10 bg-black/20 px-3 py-2">
-                  <div className="text-[9px] uppercase tracking-wider text-slate-500">Parent</div>
-                  <div className="mt-1 max-w-24 truncate font-mono text-[10px] text-slate-300" title={activeAgent.parentSessionId || ''}>
-                    {activeAgent.parentSessionId?.replace(/^(codex|claude)-/, '').slice(-8) || (activeAgent.isSubagent ? 'Unknown' : 'Root')}
-                  </div>
-                </div>
-                <div className="h-px w-8 bg-gradient-to-r from-indigo-400/40 to-cyan-300/80" />
-                <div className="min-w-0 rounded-lg border border-cyan-400/20 bg-cyan-400/[0.06] px-3 py-2">
-                  <div className="text-[9px] uppercase tracking-wider text-cyan-200/60">Agent</div>
-                  <div className="mt-1 max-w-24 truncate font-mono text-[10px] text-cyan-100" title={activeAgent.sessionId || activeAgent.id}>
-                    {activeAgent.sessionId?.replace(/^(codex|claude)-/, '').slice(-8) || activeAgent.id}
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span className="capitalize">{activeAgent.provider || 'CLI agent'}{activeAgent.model ? ` · ${activeAgent.model}` : ''}</span>
-              <button type="button" onClick={handleCopyId} className="p-1.5 rounded hover:bg-white/10" aria-label="Copy full session ID">
-                {copiedId ? <Check size={14} /> : <Copy size={14} />}
-              </button>
-            </div>
-            <h3 className="text-[11px] uppercase tracking-wider text-slate-400">Associated Task</h3>
-            <p className="text-sm leading-relaxed text-slate-200 break-words">{activeAgent.taskSummary || activeAgent.task || 'No task summary available yet.'}</p>
-            {activeAgent.parentSessionId && allAgents.some(a => a.sessionId === activeAgent.parentSessionId) && <button
-              type="button" className="text-xs text-indigo-300 hover:text-indigo-100" onClick={() => onSelectAgent?.(activeAgent.parentSessionId!)}>
-              View parent agent →
-            </button>}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {activeAgent.depth !== undefined && (
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
-                <div className="flex items-center gap-2 text-slate-400"><GitBranch className="h-3.5 w-3.5 text-indigo-300" /><span className="text-[10px] uppercase tracking-wider">Depth</span></div>
-                <div className="mt-2 font-mono text-lg text-white">{activeAgent.depth}</div>
-              </div>
-            )}
-            {(activeAgent.totalTurns ?? 0) > 0 && (
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
-                <div className="flex items-center gap-2 text-slate-400"><Activity className="h-3.5 w-3.5 text-cyan-300" /><span className="text-[10px] uppercase tracking-wider">Turns</span></div>
-                <div className="mt-2 font-mono text-lg text-white">{activeAgent.totalTurns}</div>
-              </div>
-            )}
-            {activeAgent.totalTokens > 0 && (
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
-                <div className="flex items-center gap-2 text-slate-400"><Cpu className="h-3.5 w-3.5 text-violet-300" /><span className="text-[10px] uppercase tracking-wider">Tokens</span></div>
-                <div className="mt-2 font-mono text-lg text-white">{formatTokens(activeAgent.totalTokens)}</div>
-              </div>
-            )}
-            {childCount > 0 && (
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
-                <div className="flex items-center gap-2 text-slate-400"><GitBranch className="h-3.5 w-3.5 text-teal-300" /><span className="text-[10px] uppercase tracking-wider">Child agents</span></div>
-                <div className="mt-2 font-mono text-lg text-white">{childCount}</div>
-              </div>
-            )}
-          </div>
-
-          {activeAgent.workspaceName && (
-            <div className="rounded-lg border border-white/[0.08] bg-white/[0.025] px-3 py-2">
-              <div className="text-[9px] uppercase tracking-wider text-slate-500">Workspace</div>
-              <div className="mt-1 truncate text-xs text-slate-300">{activeAgent.workspace || activeAgent.workspaceName}</div>
-            </div>
-          )}
-
-          {activeAgent.reasoningSteps.length > 0 && <section className="space-y-3">
-            <h3 className="text-[11px] uppercase tracking-wider text-slate-400">Recent activity</h3>
-            <ReasoningStepsViewer steps={activeAgent.reasoningSteps.slice(-12)} isLive={!isHistoryMode} />
+          <h3>{activeAgent.taskSummary || activeAgent.task || 'No task summary yet'}</h3>
+          <p className="activity-path">{activeAgent.workspace || activeAgent.workspaceName || 'Project path unavailable'}</p>
+          <dl>
+            <div><dt>Turns</dt><dd>{activeAgent.totalTurns || '—'}</dd></div>
+            <div><dt>Tokens</dt><dd title={activeAgent.totalTokens.toLocaleString()}>{activeAgent.totalTokens ? formatTokens(activeAgent.totalTokens) : '—'}</dd></div>
+            <div><dt>Workers</dt><dd>{workers.length}</dd></div>
+          </dl>
+          {recent.length > 0 && <section>
+            <h4>Recent activity</h4>
+            <ActivityTimeline steps={recent} history={isHistoryMode} running={!isHistoryMode && activeAgent.status !== 'completed'} />
           </section>}
-          <div className="rounded-xl border border-white/[0.06] bg-black/15 p-3 text-center text-[11px] text-slate-500">
-            Select another agent card to follow its activity.
-          </div>
+          {(parent || workers.length > 0) && <section>
+            <h4>Related sessions</h4>
+            {[
+              ...(parent ? [parent] : []), ...workers
+            ].map(a => <button className="activity-relative" key={a.id} type="button" onClick={() => onSelectAgent?.(a.id)}>
+              <GitBranch size={14}/><span>{parent === a ? 'Parent' : 'Worker'} · {a.taskSummary || a.name}</span>
+              <code>{shortId(a.sessionId || a.id)}</code>
+            </button>)}
+          </section>}
         </div>
       </aside>
     );

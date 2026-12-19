@@ -20,6 +20,13 @@ import {
   Sparkles,
   Headphones,
   Play,
+  Pause,
+  Pin,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  GitBranch,
   ArrowLeft,
   CheckCircle2,
   ArrowUpRight,
@@ -37,7 +44,8 @@ interface ConnectionPopoverProps {
   audioStatus: AudioStreamStatus;
   mediaPending: boolean;
   mediaError: boolean;
-  onResume: () => void;
+  onMediaControl: (action: 'play' | 'pause' | 'prev' | 'next') => void;
+  pinnedSessionId: string | null;
   status: ConnectionStatus;
   device: PairedDevice | null;
   sasPin: string;
@@ -46,7 +54,7 @@ interface ConnectionPopoverProps {
   onOpenSettings: (tab?: string) => void;
   onClose: () => void;
   agentActivity: AgentActivityStatus | null;
-  onFocusSession: (id: string) => void;
+  onFocusSession: (id: string | null) => void;
   onSendFile?: () => void;
 }
 
@@ -62,7 +70,8 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
   audioStatus,
   mediaPending,
   mediaError,
-  onResume,
+  onMediaControl,
+  pinnedSessionId,
   status,
   device,
   sasPin,
@@ -798,20 +807,21 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
             className="hub-usage"
             title="Open token details"
           >
-            <span className="flex flex-col items-start gap-1">
-              <span className="flex gap-1 items-center text-xs font-medium text-white/80">
-                Tokens today <ArrowUpRight size={13} />
+            <span className="flex min-w-0 flex-col items-start gap-1">
+              <span className="flex gap-1.5 items-center text-xs font-medium text-white/80">
+                Tokens today
+                {today !== undefined && (
+                  <strong className="text-base tracking-tight tabular-nums text-white">{formatTokens(today)}</strong>
+                )}
+                <ArrowUpRight size={13} />
               </span>
-              <strong className="text-[28px] tracking-tight leading-8 tabular-nums">
-                {today === undefined ? '—' : formatTokens(today)}
-              </strong>
               <span className="text-[11px] text-white/70">
                 {cached !== undefined && tokenSummary?.todayFreshTokens !== undefined
                   ? `${formatTokens(tokenSummary.todayFreshTokens)} fresh · ${formatTokens(cached)} cached`
                   : 'View token details'}
               </span>
             </span>
-            <span className="relative grid place-items-center w-[78px] h-[78px]">
+            <span className="relative grid place-items-center w-[52px] h-[52px] shrink-0">
               <svg className="absolute inset-0 -rotate-90" viewBox="0 0 80 80" aria-hidden="true">
                 <circle cx="40" cy="40" r="37" fill="none" stroke="#ffffff60" strokeWidth="3" strokeDasharray="1 4.81" />
                 <circle cx="40" cy="40" r="30" fill="none" stroke="#ffffff20" strokeWidth="5" />
@@ -823,104 +833,64 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
                 />
               </svg>
               <span className="text-center text-[10px] leading-3 text-white/70">
-                <strong className="block text-[15px] leading-5 text-white">{today && cached !== undefined ? Math.round(cacheShare * 100) + '%' : '—'}</strong>
+                <strong className="block text-[13px] leading-4 text-white">{today && cached !== undefined ? Math.round(cacheShare * 100) + '%' : '—'}</strong>
                 cached
               </span>
             </span>
           </button>
           <section>
-            <h3 className="flex items-center justify-between text-xs font-semibold mb-2">
-              Agent sessions <span className="font-mono font-normal text-white/60">{agentActivity?.activeSessions?.length || 0}</span>
-            </h3>
-            {agentActivity?.activeSessions?.length ? (
-            <div className="flex flex-col gap-1.5 pt-1 border-t border-white/[0.05]">
-              {agentActivity.activeSessions.map((s) => {
-                const isWorking = s.status === 'working' || s.status === 'thinking';
-                const isWaiting = s.status === 'waiting';
-                const isCompleted = s.status === 'completed';
-                const isFocused = agentActivity.sessionId === s.sessionId;
-
-                const sessionTheme = getAgentProjectTheme(s.agent, s.sessionId, s.workspaceName);
-
-                const agentBadgeColor = s.agent === 'antigravity'
-                  ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
-                  : s.agent === 'codex'
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
-
-                return (
-                  <button
-                    type="button"
-                    aria-pressed={isFocused}
-                    key={s.sessionId}
-                    onClick={() => {
-                      onFocusSession(s.sessionId);
-                      connectionService.setFocusedAgentSession(s.sessionId);
-                    }}
-                    className={`text-left flex flex-col gap-1 px-3 py-2 rounded-xl border transition-colors ${
-                      isFocused
-                        ? 'bg-[#63efc0]/[0.06] border-[#63efc0]/30'
-                        : 'bg-white/[0.02] hover:bg-white/[0.05] border-white/[0.06] hover:border-white/15'
-                    }`}
-                    title="Click to focus this session on Dynamic Island HUD"
-                  >
-                    <div className="w-full flex items-center justify-between gap-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className={`text-[10px] truncate font-mono font-medium px-1.5 py-0.2 rounded border ${agentBadgeColor}`}>
-                          {s.name || s.agent}
-                        </span>
-                        {(() => {
-                          const wsName = s.workspaceName || (s.workspace ? s.workspace.split(/[\\/]/).filter(Boolean).pop() : '') || agentActivity?.workspaceName || 'soko';
-                          const wsPath = s.workspace || agentActivity?.workspace || wsName;
-                          return (
-                            <span
-                              className={`text-[10px] font-mono px-1.5 py-0.2 rounded border truncate max-w-[110px] shrink-0 transition-colors ${sessionTheme.bg} ${sessionTheme.text} ${sessionTheme.border}`}
-                              title={`Project: ${wsName}\nPath: ${wsPath}`}
-                            >
-                              📁 {wsName}
-                            </span>
-                          );
-                        })()}
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0 text-[10px] font-mono">
-                        {isWorking && (
-                          <span className="flex items-center gap-1 text-cyan-300">
-                            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
-                            working
-                          </span>
-                        )}
-                        {isWaiting && (
-                          <span className="flex items-center gap-1 text-amber-300">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                            waiting
-                          </span>
-                        )}
-                        {isCompleted && (
-                          <span className="flex items-center gap-1 text-emerald-300">
-                            <Check size={10} className="text-emerald-400" />
-                            done
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="w-full text-[12px] text-white/85 truncate font-sans">
-                      {s.detail || s.message || s.taskSummary || 'Session active'}
-                    </div>
-
-                    <div className="flex items-center justify-between text-[10px] font-mono text-white/65 pt-0.5 border-t border-white/[0.03]">
-                      <span>{formatTokens(s.tokensUsed || 0)} tokens</span>
-                      {isFocused && (
-                        <span className="text-[#63efc0] font-semibold tracking-wide">
-                          On island
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="hub-sessions-heading">
+              <h3>Agent sessions</h3>
+              <button type="button" onClick={() => onOpenSettings('swarm')}>
+                View activity <ArrowUpRight size={13} />
+              </button>
             </div>
+            {agentActivity?.activeSessions?.length ? (
+              <div className="hub-sessions">
+                {agentActivity.activeSessions.map((s) => {
+                  const isLive = s.status !== 'completed' && s.status !== 'idle';
+                  const isFocused = isLive && agentActivity.sessionId === s.sessionId;
+                  const isPinned = pinnedSessionId === s.sessionId;
+                  const wsName = s.workspaceName || s.workspace?.split(/[\\/]/).filter(Boolean).pop();
+                  const theme = getAgentProjectTheme(s.agent, s.sessionId, wsName);
+                  const detail = (s.status === 'completed' ? s.message : s.detail) || s.taskSummary || s.message || s.detail;
+                  const status = s.status === 'completed' ? 'Done' : s.status;
+                  const label = s.name || s.agent || 'Agent';
+                  return (
+                    <button
+                      type="button"
+                      key={s.sessionId}
+                      className="hub-session"
+                      data-status={s.status}
+                      data-focused={isFocused}
+                      aria-pressed={isLive ? isPinned : undefined}
+                      disabled={!isLive}
+                      title={isLive ? isPinned ? 'Unpin session' : 'Pin this session to the island' : undefined}
+                      onClick={() => onFocusSession(isPinned ? null : s.sessionId)}
+                    >
+                      <span className="hub-session-heading">
+                        {s.isSubagent && <GitBranch size={12} aria-label="Subagent" />}
+                        <strong className={`truncate capitalize ${theme.text}`}>{label}</strong>
+                        {wsName && <span className="truncate" title={s.workspace}>📁 {wsName}</span>}
+                        <span className="hub-session-status">
+                          {isLive ? <i /> : <Check size={11} />}
+                          {status}
+                        </span>
+                      </span>
+                      <span className="hub-session-detail truncate" title={detail}>
+                        {detail || (s.status === 'waiting' ? 'Waiting for input' : 'No activity details')}
+                      </span>
+                      <span className="hub-session-meta">
+                        {s.tokensUsed != null && <span>{formatTokens(s.tokensUsed)} tokens</span>}
+                        {isFocused && <span className="hub-session-focus">
+                          {isPinned && <Pin size={10} fill="currentColor" />}
+                          {isPinned ? 'Pinned' : 'On island'}
+                        </span>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             ) : (
               <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.04]">
                 <Terminal size={22} className="text-[#63efc0] shrink-0" />
@@ -936,12 +906,39 @@ export const ConnectionPopover: React.FC<ConnectionPopoverProps> = ({
         <section aria-labelledby="quick-actions-title">
           <h3 id="quick-actions-title" className="mb-2 text-xs font-semibold text-white">Desktop tools</h3>
           <div className="grid grid-cols-2 gap-2">
+            {audioStatus.isPlaying && (
+              <div className="hub-media col-span-2" role="group" aria-label="Now playing">
+                <span className="min-w-0 flex-1">
+                  <strong className="truncate block" title={audioStatus.title}>
+                    {audioStatus.title || audioStatus.activeApp || 'Desktop audio'}
+                  </strong>
+                  <span className="truncate block text-white/65" role="status">
+                    {mediaError ? 'Control unavailable' : audioStatus.canPause === false && !audioStatus.canGoPrevious && !audioStatus.canGoNext
+                      ? 'Speaker only' : audioStatus.activeApp || 'Now playing'}
+                  </span>
+                </span>
+                {([
+                  ['prev', SkipBack, 'Previous track', audioStatus.canGoPrevious],
+                  ['pause', Pause, 'Pause', audioStatus.canPause],
+                  ['next', SkipForward, 'Next track', audioStatus.canGoNext],
+                ] as const).map(([action, Icon, label, supported]) => supported !== false && (
+                  <button type="button" key={action} title={label} aria-label={label} data-control={action}
+                    disabled={mediaPending} onClick={() => onMediaControl(action)}>
+                    <Icon size={15} fill="currentColor" />
+                  </button>
+                ))}
+                <button type="button" aria-label={audioStatus.isSpeakerMuted ? 'Unmute speaker' : 'Mute speaker'}
+                  onClick={() => void connectionService.toggleSpeakerMute()}>
+                  {audioStatus.isSpeakerMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                </button>
+              </div>
+            )}
             {audioStatus.playbackStatus === 'paused' && audioStatus.canPlay && (
               <button
                 type="button"
                 data-control="resume"
                 disabled={mediaPending}
-                onClick={onResume}
+                onClick={() => onMediaControl('play')}
                 className="col-span-2 flex min-h-11 items-center gap-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 px-3 text-emerald-200 border border-emerald-500/30 active:scale-[0.98] transition-[background-color,transform] duration-150 text-[11px] font-semibold disabled:opacity-60"
               >
                 <Play size={15} fill="currentColor" aria-hidden="true" />

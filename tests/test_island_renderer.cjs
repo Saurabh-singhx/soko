@@ -129,8 +129,8 @@ async function exercise(app, BrowserWindow) {
   };
   await win.loadFile(path.join(dir, 'index.html'));
   await js(`
-    window.agent = {agent:'codex', name:'Codex', sessionId:'a', status:'working', detail:'Checking files', workspaceName:'soko'};
-    window.multi = {...agent, activeCount:2, activeSessions:[agent, {...agent, sessionId:'b', name:'Claude', agent:'claude'}]};
+    window.agent = {agent:'codex', name:'Codex', sessionId:'a', status:'working', detail:'Checking the island layout', workspaceName:'soko', tokensUsed:12650};
+    window.multi = {...agent, activeCount:2, activeSessions:[agent, {...agent, sessionId:'b', name:'Claude', agent:'claude', status:'thinking', detail:'Planning the next test', tokensUsed:8340}]};
     window.click = selector => document.querySelector(selector).click();
     window.escapeKey = () => dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}));
     window.notify = id => emit('notification', {id, title:id, appName:'Mail', packageName:'test', body:'A long line. '.repeat(100), isTaskDone:true});
@@ -165,10 +165,33 @@ async function exercise(app, BrowserWindow) {
   await check('agent', reduced ? 'Claude' : 'Codex');
   await js("click('.island-mascot')");
   await check('agent', 'On island');
-  await js("click('.hub-page [aria-pressed=false]')");
+  await js("click('.hub-session[data-focused=false]')");
   await delay(300);
   assert.equal(await js("document.querySelector('.island-task').innerText.split('\\n')[0]"), reduced ? "Codex" : "Claude");
+  const pinnedName = reduced ? 'Codex' : 'Claude';
+  await check('agent', 'Pinned');
+  assert.ok(await js(`document.querySelector('.hub-session:last-child').getBoundingClientRect().bottom <=
+    document.querySelector('.hub-page').getBoundingClientRect().bottom`), 'Two sessions should fit before scrolling');
+  if (process.env.SOKO_ACTIVITY_SCREENSHOT) {
+    fs.writeFileSync(process.env.SOKO_ACTIVITY_SCREENSHOT, (await web.capturePage()).toPNG());
+  }
+  await js(`
+    window.finished = {...agent, name:'Old task', status:'completed', sessionId:'c', message:'Earlier result'};
+    emit('agentActivity', {...finished, activeSessions:[finished, ...[...multi.activeSessions].reverse()]});
+  `);
+  await delay(340);
+  assert.equal(await js("document.querySelector('.island-agent-name').innerText"), pinnedName);
+  assert.equal(await js("document.querySelector('.island-switch').innerText.trim()"), reduced ? '1 / 2' : '2 / 2');
+  assert.equal(await js("document.querySelector('.hub-session[aria-pressed=true] strong').innerText"), pinnedName);
+  assert.equal(await js("document.querySelector('.hub-session[data-status=completed]').disabled"), true);
   await js("escapeKey()");
+  await js(`
+    window.waiting = {...agent, status:'waiting', detail:'Approve deployment'};
+    emit('agentActivity', {...finished, activeSessions:[finished, waiting]});
+  `);
+  await check('agent', 'Approve deployment');
+  assert.equal(await js("document.querySelector('.island-switch')"), null);
+  assert.equal(await js("document.querySelector('.island-task-state').innerText"), 'Waiting');
   await js("emit('agentActivity', {...agent, status:'completed', tokensUsed:14300, message:'All checks passed'})");
   await check('done', '14.3k tokens');
   await js(`
@@ -194,6 +217,20 @@ async function exercise(app, BrowserWindow) {
       reduced ? 'none' : 'island-wave');
   }
   assert.equal(await js("!!document.querySelector('[data-control=prev]')"), false);
+  await js("emit('agentActivity', {...finished, activeSessions:[finished]})");
+  await check('audio', 'Night drive');
+  await js("emit('agentActivity', agent);click('.island-mascot')");
+  await check('agent', 'Tokens today');
+  await js("click('.hub-views button:nth-of-type(2)')");
+  await check('agent', 'Night drive');
+  assert.equal(await js("!!document.querySelector('.hub-media [data-control=prev]')"), false);
+  await js("click('.hub-media [data-control=pause]')");
+  await js("audio({...track, playbackStatus:'paused'})");
+  await check('agent', 'Resume Night drive');
+  await js("click('[data-control=resume]')");
+  assert.deepEqual(await js("commands"), ['pause', 'play'].map(action => ({action, playerId:':1.84'})));
+  await js("commands.length=0; escapeKey(); audio(track);emit('agentActivity', null)");
+  await check('audio', 'Night drive');
   await js("click('[data-control=next]')");
   await js("audio({...track,title:'Track two'})");
   await check('audio', 'Track two');
@@ -219,7 +256,13 @@ async function exercise(app, BrowserWindow) {
   await check('status');
   await js("audio(track)");
   await check('audio', 'Night drive');
-  await js("service.ws.onclose()");
+  await js(`
+    window.fetch = () => new Promise(resolve => window.resolveActivity = resolve);
+    window.pendingActivity = service.fetchAgentActivity();
+    service.ws.onclose();
+    resolveActivity(Response.json({status:'working',sessionId:'old-session'}));
+  `);
+  assert.equal(await js("pendingActivity.then(() => service.getAgentActivity().status)"), 'idle');
   await check('status');
   await js("notify('First'); notify('Second')");
   await check('notification', 'First');

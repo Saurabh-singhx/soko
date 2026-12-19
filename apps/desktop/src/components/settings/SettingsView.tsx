@@ -89,6 +89,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   const [revokeConfirm, setRevokeConfirm] = useState(false);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&

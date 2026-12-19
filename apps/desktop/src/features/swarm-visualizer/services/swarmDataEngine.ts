@@ -441,6 +441,7 @@ export class SwarmDataEngine {
   private unsubActivity: (() => void) | null = null;
   private transcriptCache: Map<string, { mtimeMs: number; turns: TranscriptTurn[] }> = new Map();
   private revision = 0;
+  private liveSnapshot: SwarmState | null = null;
   public isSyncing = false;
   public hasPendingSync = false;
 
@@ -554,7 +555,7 @@ export class SwarmDataEngine {
    * Strictly enforces 0% CPU consumption when stopped.
    */
   public stop(): void {
-    if (!this.state.isRunning && !this.tickInterval) return;
+    if (!this.state.isRunning && !this.tickInterval && !this.state.loadingSessionId) return;
 
     if (this.tickInterval) {
       clearInterval(this.tickInterval);
@@ -578,6 +579,8 @@ export class SwarmDataEngine {
     this.state = {
       ...this.state,
       isRunning: false,
+      historyError: this.state.loadingSessionId ? 'Session loading paused.' : this.state.historyError,
+      loadingSessionId: null,
       stats: {
         ...this.state.stats,
         isRunning: false,
@@ -596,33 +599,18 @@ export class SwarmDataEngine {
     if (this.state.viewMode === mode && this.state.isLiveSource === (mode === 'live')) return;
 
     this.revision++;
-    if (mode === 'live') {
-      this.state = {
-        ...this.state,
-        viewMode: 'live',
-        isLiveSource: true,
-        hasBackgroundLiveAgent: false,
-        stats: {
-          ...this.state.stats,
-          viewMode: 'live',
-        },
-      };
-      this.addTerminalLog('info', 'Switched to Live Streaming mode.');
-      this.syncLiveTelemetry().catch(() => {});
-    } else {
-      this.state = {
-        ...this.state,
-        viewMode: 'history',
-        isLiveSource: false,
-        stats: {
-          ...this.state.stats,
-          viewMode: 'history',
-          tokenRate: 0,
-        },
-      };
-      this.addTerminalLog('info', 'Switched to Historical Conversation Replay mode.');
-      this.notify();
-    }
+    const { availableSessions, terminalLogs, isRunning, telemetryError, lastSyncedAt } = this.state;
+    if (mode === 'history') this.liveSnapshot = this.state;
+    const base = mode === 'live' && this.liveSnapshot ? this.liveSnapshot : this.buildInitialState();
+    this.state = {
+      ...base, availableSessions, terminalLogs, isRunning, telemetryError, lastSyncedAt,
+      viewMode: mode, isLiveSource: mode === 'live',
+      selectedAgent: null, selectedAgentId: null, filterQuery: '',
+      stats: { ...base.stats, viewMode: mode, isRunning, tokenRate: 0 },
+    };
+    if (mode === 'live') this.liveSnapshot = null;
+    this.notify();
+    if (mode === 'live' && isRunning) void this.syncLiveTelemetry();
   }
 
   /**
@@ -636,18 +624,24 @@ export class SwarmDataEngine {
    * Load any discovered session (root or subagent) for detailed inspection and replay.
    */
   public async loadSession(sessionId: string, options: { mode?: 'live' | 'history' } = {}): Promise<void> {
+    if (options.mode) this.setViewMode(options.mode);
     const revision = ++this.revision;
-    if (options.mode) {
-      this.state = { ...this.state, viewMode: options.mode, isLiveSource: options.mode === 'live' };
+    const history = this.state.viewMode === 'history';
+    if (history) {
+      // Never label the previous transcript with the newly chosen session.
+      this.state = {
+        ...this.state, loadingSessionId: sessionId, historyError: null,
+        selectedSessionId: sessionId, rootSessionId: null, activeSession: null,
+        clusters: [], turns: [], selectedAgent: null, selectedAgentId: null,
+        activeTurnIndex: 0, maxTimeMs: 0, timeTravelCursorMs: 0,
+      };
       this.notify();
     }
     try {
-      // 1. Fetch transcript for targeted session
       const transcriptRes = await connectionService.fetchSessionTranscript(sessionId);
-      const turns: TranscriptTurn[] =
-        transcriptRes && transcriptRes.success && Array.isArray(transcriptRes.turns)
-          ? transcriptRes.turns
-          : [];
+      if (revision !== this.revision) return;
+      if (!transcriptRes?.success || !Array.isArray(transcriptRes.turns)) throw new Error('Transcript unavailable');
+      const turns: TranscriptTurn[] = transcriptRes.turns;
 
       // 2. Refresh discovered sessions if empty
       let availableSessions = this.state.availableSessions;
@@ -727,7 +721,7 @@ export class SwarmDataEngine {
       );
 
       const targetMode: 'live' | 'history' =
-        options.mode || (isSessionActive ? 'live' : 'history');
+        options.mode || (history || !isSessionActive ? 'history' : 'live');
 
       let selectedAgentId = this.state.selectedAgentId;
       if (!selectedAgentId || !agents.some((a) => a.id === selectedAgentId)) {
@@ -739,6 +733,8 @@ export class SwarmDataEngine {
         clusters,
         availableSessions,
         selectedSessionId: sessionId,
+        loadingSessionId: null,
+        historyError: null,
         rootSessionId: sessionId,
         activeSession,
         turns,
@@ -765,9 +761,13 @@ export class SwarmDataEngine {
         `Loaded session [${sessionId.slice(0, 8)}] (${turns.length} turns, ${agents.length} subagents).`
       );
       this.notify();
-    } catch (err) {
-      console.warn('[SwarmDataEngine] Failed to load session:', sessionId, err);
-      this.addTerminalLog('error', `Failed to load session ${sessionId.slice(0, 8)}`);
+    } catch {
+      if (revision !== this.revision) return;
+      if (history) {
+        this.state = { ...this.state, loadingSessionId: null, historyError: 'Could not load this session.' };
+      }
+      this.addTerminalLog('error', 'Could not load session history.');
+      this.notify();
     }
   }
 
@@ -1381,14 +1381,16 @@ export class SwarmDataEngine {
       });
     } catch {
       if (revision === this.revision) this.updateStateAndRecomputeStats({
-        telemetryError: 'Cannot reach the local bridge. Reconnecting automatically; showing the last received activity.',
+        telemetryError: 'Bridge unavailable. Retrying automatically.',
       });
     } finally {
       this.isSyncing = false;
       if (this.hasPendingSync) {
         this.hasPendingSync = false;
+        // A resume or view switch may have queued a sync under a newer revision.
+        const queuedRevision = this.revision;
         setTimeout(() => {
-          if (revision === this.revision) this.syncLiveTelemetry().catch(() => {});
+          if (queuedRevision === this.revision) void this.syncLiveTelemetry();
         }, 50);
       }
     }
@@ -1492,6 +1494,7 @@ export class SwarmDataEngine {
   }
 
   private isSessionRecentlyActive(session: DiscoveredSessionSummary, now = Date.now()): boolean {
+    if (session.status === 'completed') return false;
     if (session.isLocked) {
       return now - session.mtimeMs < 20 * 60 * 1000;
     }
@@ -1669,7 +1672,7 @@ export class SwarmDataEngine {
       workspace: sess.workspace,
       workspaceName: sess.workspaceName,
       depth: (sess as any).depth || (sess.isSubagent ? 1 : 0),
-      totalTurns: turns.length,
+      totalTurns: turns.length || (sess as DiscoveredSessionSummary).totalTurns || 0,
     };
   }
 
@@ -1777,7 +1780,7 @@ export class SwarmDataEngine {
             stateChanged = true;
           }
         }
-        if (activity.detail) {
+        if (activity.detail && agent.reasoningSteps[agent.reasoningSteps.length - 1]?.title !== activity.detail.slice(0, 80)) {
           const step = {
             id: `rs-${Date.now()}`,
             title: activity.detail.slice(0, 80),
@@ -1795,7 +1798,14 @@ export class SwarmDataEngine {
           agent.task = activity.taskSummary;
           stateChanged = true;
         }
-        if (activity.status === 'waiting' && !agent.actionRequired) {
+        if (typeof activity.tokensUsed === 'number' && agent.totalTokens !== activity.tokensUsed) {
+          agent.totalTokens = activity.tokensUsed;
+          stateChanged = true;
+        }
+        if (agent.status !== 'awaiting_approval' && agent.actionRequired) {
+          agent.actionRequired = undefined;
+          stateChanged = true;
+        } else if (activity.status === 'waiting' && !agent.actionRequired) {
           agent.actionRequired = {
             actionId: `act-${agent.id}`,
             label: activity.detail || 'Approve Tool Execution',
@@ -1811,7 +1821,7 @@ export class SwarmDataEngine {
     }
 
     if (stateChanged) {
-      this.updateStateAndRecomputeStats({});
+      this.updateStateAndRecomputeStats({ clusters: [...this.state.clusters] });
     }
 
     // Trigger full telemetry sync to ingest new turns/diffs/spans

@@ -11,7 +11,7 @@ import {
   GitBranch,
   WifiOff,
   UploadCloud,
-  LoaderCircle,
+  Pin,
   Hourglass,
   Pause,
   SkipBack,
@@ -45,6 +45,7 @@ import {
   PairRequestPending,
   AudioStreamStatus,
   AgentActivityStatus,
+  AgentSessionInfo,
 } from '../../types/index.ts';
 
 const HUB_WINDOW_HEIGHT = 516;
@@ -59,6 +60,22 @@ const formatTokens = (tokens?: number): string => {
   if (tokens >= 10000) return `${(tokens / 1000).toFixed(1)}k tokens`;
   return `${tokens.toLocaleString()} tokens`;
 };
+
+const isLive = (session: AgentActivityStatus) =>
+  Boolean(session.agent && ['working', 'thinking', 'waiting'].includes(session.status));
+
+// The bridge orders sessions by last activity. Preserve row positions as agents
+// take turns emitting telemetry, and keep finished sessions out of the carousel.
+function orderedSessions(status: AgentActivityStatus, previous: AgentSessionInfo[]) {
+  const sessions = status.activeSessions?.length
+    ? status.activeSessions
+    : status.sessionId
+      ? [{ ...status, sessionId: status.sessionId, name: status.name || status.agent || 'Agent' }]
+      : [];
+  const order = new Map(previous.map((session, index) => [session.sessionId, index]));
+  const rank = (session: AgentSessionInfo) => order.get(session.sessionId) ?? previous.length;
+  return [...sessions].sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || rank(a) - rank(b));
+}
 
 // Keep the mascot mounted while the activity beside it changes.
 const reveal = {
@@ -117,7 +134,8 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   const [agentStatus, setAgentStatus] = useState<AgentActivityStatus | null>(() =>
     connectionService.getAgentActivity(),
   );
-  const [activeSessionIndex, setActiveSessionIndex] = useState(0);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [pinnedSessionId, setPinnedSessionId] = useState<string | null>(null);
 
   // Completed Agent task notice state (holds message & highlighted tokens)
   const [completedTaskNotice, setCompletedTaskNotice] = useState<AgentActivityStatus | null>(null);
@@ -239,43 +257,43 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     }
   };
 
-  // Live telemetry replaces the session array frequently. Restart only on count changes.
-  const sessionCount = agentStatus?.activeSessions?.length ?? 0;
+  const sessions = agentStatus?.activeSessions?.filter(isLive) ?? [];
+  const sessionCount = sessions.length;
+  const currentSession = sessions.find(s => s.sessionId === selectedSessionId)
+    ?? sessions.find(s => s.sessionId === agentStatus?.sessionId)
+    ?? sessions[0]
+    ?? (agentStatus && isLive(agentStatus) ? agentStatus : null);
+  const activeSessionIndex = sessions.findIndex(s => s.sessionId === currentSession?.sessionId);
+  const nextSessionId = sessionCount > 1 ? sessions[(activeSessionIndex + 1) % sessionCount].sessionId : null;
+  const currentId = currentSession?.sessionId ?? null;
+  const isAgentRunning = Boolean(currentSession);
   const [hasFocus, setHasFocus] = useState(false);
+
+  const focusSession = (id: string | null) => {
+    if (id) setSelectedSessionId(id);
+    setPinnedSessionId(id);
+    connectionService.setFocusedAgentSession(id);
+  };
+
   useEffect(() => {
-    if (sessionCount < 2 || isHovered || hasFocus || isConnectionPopoverOpen || reduceMotion) return;
-    const interval = setInterval(() => {
-      setActiveSessionIndex((prev) => (prev + 1) % sessionCount);
-    }, 4500);
-    return () => clearInterval(interval);
-  }, [sessionCount, isHovered, hasFocus, isConnectionPopoverOpen, reduceMotion]);
-
-  const currentSession = useMemo(() => {
-    if (agentStatus?.activeSessions && agentStatus.activeSessions.length > 0) {
-      const idx = activeSessionIndex % agentStatus.activeSessions.length;
-      return agentStatus.activeSessions[idx] || agentStatus;
+    setSelectedSessionId(currentId);
+    if (pinnedSessionId && currentId !== pinnedSessionId) {
+      setPinnedSessionId(null);
+      connectionService.setFocusedAgentSession(null);
     }
-    return agentStatus;
-  }, [agentStatus, activeSessionIndex]);
+  }, [currentId, pinnedSessionId]);
 
-  const isAgentRunning = Boolean(
-    currentSession &&
-    currentSession.agent &&
-    (currentSession.status === 'working' ||
-      currentSession.status === 'thinking' ||
-      currentSession.status === 'waiting'),
-  );
+  useEffect(() => {
+    if (!nextSessionId || pinnedSessionId || isHovered || hasFocus ||
+        isConnectionPopoverOpen || reduceMotion) return;
+    const timer = setTimeout(() => setSelectedSessionId(nextSessionId), 4500);
+    return () => clearTimeout(timer);
+  }, [nextSessionId, pinnedSessionId, isHovered, hasFocus, isConnectionPopoverOpen, reduceMotion]);
 
   const showAudio = audioStatus.isPlaying;
-  const finishedSession =
-    currentSession?.status === 'completed' && !currentSession.isSubagent ? currentSession : null;
-  const task = completedTaskNotice || (isAgentRunning ? currentSession : showAudio ? null : finishedSession);
+  const task = currentSession ?? completedTaskNotice;
   const done = task?.status === 'completed';
-  const workspace =
-    task?.workspaceName ||
-    task?.workspace?.split(/[\\/]/).filter(Boolean).pop() ||
-    agentStatus?.workspaceName ||
-    'soko';
+  const workspace = task?.workspaceName || task?.workspace?.split(/[\\/]/).filter(Boolean).pop();
   const theme = getAgentProjectTheme(task?.agent, task?.sessionId, workspace);
   const taskText =
     task?.detail ||
@@ -304,10 +322,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
   keepAwakeRef.current = keepAwake;
   const idleTimerRef = useRef<any>(null);
 
-  const isMultiSession = Boolean(
-    (agentStatus && agentStatus.activeCount !== undefined && agentStatus.activeCount > 1) ||
-    (agentStatus?.activeSessions && agentStatus.activeSessions.length > 1),
-  );
+  const isMultiSession = sessionCount > 1;
 
   const effectiveDragging = isDragging || isDragOver;
 
@@ -450,47 +465,43 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
     }
   };
 
-  // Subscribe to live CLI Agent watcher status (Subscribed once on mount)
+  // Historical completed rows are useful in the Hub. Only a transition
+  // from live work to completion should wake the mascot or start a timer.
   useEffect(() => {
+    let previous: AgentSessionInfo[] = [];
+    let happyTimer: ReturnType<typeof setTimeout>;
     const unsubAgent = connectionService.subscribeAgentActivity((status) => {
+      const rows = status ? orderedSessions(status, previous) : [];
+      const running = rows.find(isLive) ?? (status && isLive(status) ? status : null);
+      const finished = !running && rows.find(row => row.status === 'completed' && !row.isSubagent &&
+        previous.some(old => old.sessionId === row.sessionId && isLive(old)));
+      previous = rows;
       startTransition(() => {
-        setAgentStatus(status);
-        if (!status || status.status === 'idle') {
-          setMood((prev) => (prev === 'thinking' || prev === 'working' ? 'idle' : prev));
-          return;
-        }
-
-        if (status.status === 'completed') {
-          // If this is a subagent completion, do not trigger completed task notice or wake Soko to completed mood
-          if (status.isSubagent === true) {
-            return;
-          }
-
-          // Agent task is done! If in idle mode, wake Soko to normal mode immediately
+        setAgentStatus(status ? { ...status, activeSessions: rows } : null);
+        if (running) {
+          clearTimeout(happyTimer);
+          clearTimeout(completedTaskTimerRef.current);
+          setCompletedTaskNotice(null);
+          wakeToNormalMode(10000);
+          setMood(running.status === 'working' ? 'working' : 'thinking');
+        } else if (finished) {
           wakeToNormalMode(20000);
           setMood('happy');
-          setTimeout(() => {
+          clearTimeout(happyTimer);
+          happyTimer = setTimeout(() => {
             setMood((prev) => (prev === 'happy' ? 'idle' : prev));
           }, 4000);
-
-          setCompletedTaskNotice({ ...status, detail: status.message || status.detail });
-
-          if (completedTaskTimerRef.current) {
-            clearTimeout(completedTaskTimerRef.current);
-          }
-          completedTaskTimerRef.current = setTimeout(() => {
-            setCompletedTaskNotice(null);
-          }, 20000);
-        } else if (status.status === 'working' || status.status === 'thinking' || status.status === 'waiting') {
-          // Active agent running or waiting: wake Soko to normal mode
-          wakeToNormalMode(10000);
-          setMood(status.status === 'working' ? 'working' : 'thinking');
-          setCompletedTaskNotice(null);
+          setCompletedTaskNotice({ ...finished, detail: finished.message || finished.detail });
+          clearTimeout(completedTaskTimerRef.current);
+          completedTaskTimerRef.current = setTimeout(() => setCompletedTaskNotice(null), 20000);
+        } else {
+          setMood((prev) => (prev === 'thinking' || prev === 'working' ? 'idle' : prev));
         }
       });
     });
     return () => {
       unsubAgent();
+      clearTimeout(happyTimer);
       clearTimeout(completedTaskTimerRef.current);
       clearTimeout(gitTimerRef.current);
     };
@@ -1271,7 +1282,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                   isMusicPlaying={audioStatus.isPlaying}
                   isIdleMascotOnly={isIdleMascotOnly}
                   connectionStatus={connectionStatus}
-                  activeAgent={task?.agent || agentStatus?.agent}
+                  activeAgent={task?.agent}
                   agentStatus={currentSession}
                   isDragging={effectiveDragging}
                   isHovered={isHovered}
@@ -1350,24 +1361,23 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                             key={task.sessionId || task.agent}
                             className="island-roll min-w-0 flex-1 overflow-hidden flex items-center gap-1.5"
                           >
-                            {done ? (
-                              <Check className="island-check" size={16} strokeWidth={3} />
-                            ) : task.status === 'waiting' ? (
-                              <Hourglass size={13} />
-                            ) : (
-                              <LoaderCircle className="island-spin" size={14} />
-                            )}
-                            <span className="font-semibold truncate max-w-[100px] capitalize">
+                            <span className="island-agent-name truncate capitalize">
                               {task.name || task.agent || 'Agent'}
                             </span>
-                            {done && <span className="text-emerald-300 text-[11px]">Done</span>}
-                            <span
+                            <span className="island-task-state" data-state={task.status}>
+                              {done ? <Check className="island-check" size={13} strokeWidth={3} />
+                                : task.status === 'waiting' ? <Hourglass size={12} />
+                                : <span className="island-pulse" aria-hidden="true"><i /><i /><i /></span>}
+                              {done ? 'Done' : task.status === 'waiting' ? 'Waiting' :
+                                task.status === 'thinking' ? 'Thinking' : 'Working'}
+                            </span>
+                            {workspace && <span
                               className={`island-workspace ${theme.text} ${theme.bg}`}
                               title={task.workspace || workspace}
                             >
                               <Folder size={11} />
                               <span className="truncate">{workspace}</span>
-                            </span>
+                            </span>}
                           </div>
                           {done && task.tokensUsed != null && task.tokensUsed > 0 && (
                             <button
@@ -1390,11 +1400,12 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                               title={`${sessionCount} active sessions · Switch agent`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setActiveSessionIndex((index) => (index + 1) % sessionCount);
+                                if (pinnedSessionId) focusSession(null);
+                                if (nextSessionId) setSelectedSessionId(nextSessionId);
                               }}
                             >
-                              <Layers size={12} />
-                              {(activeSessionIndex % sessionCount) + 1} / {sessionCount}
+                              {pinnedSessionId ? <Pin size={12} /> : <Layers size={12} />}
+                              {activeSessionIndex + 1} / {sessionCount}
                             </button>
                           )}
                         </div>
@@ -1556,18 +1567,13 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({ onOpenSettings }) 
                 audioStatus={audioStatus}
                 mediaPending={mediaPending}
                 mediaError={mediaError}
-                onResume={() => void controlMedia('play')}
+                onMediaControl={controlMedia}
                 status={connectionStatus}
                 device={pairedDevice}
                 sasPin={sasPin}
-                agentActivity={agentStatus && currentSession ? { ...agentStatus, ...currentSession } : agentStatus}
-                onFocusSession={(id) => {
-                  const index = agentStatus?.activeSessions?.findIndex((session) => session.sessionId === id);
-                  if (index != null && index >= 0) {
-                    setActiveSessionIndex(index);
-                    setCompletedTaskNotice(null);
-                  }
-                }}
+                agentActivity={agentStatus && { ...(task ?? agentStatus), activeSessions: agentStatus.activeSessions, activeCount: sessionCount }}
+                pinnedSessionId={pinnedSessionId}
+                onFocusSession={focusSession}
                 onDisconnect={() => connectionService.disconnectDevice()}
                 onRegeneratePin={() => setSasPin(connectionService.regeneratePin())}
                 onOpenSettings={(tab) => {

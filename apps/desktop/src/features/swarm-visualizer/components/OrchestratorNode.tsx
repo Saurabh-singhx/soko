@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Network, Activity, Sparkles, Copy, Check, FolderGit2 } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 
 export interface OrchestratorNodeProps {
   sessionId?: string;
@@ -36,14 +36,18 @@ export const OrchestratorNode: React.FC<OrchestratorNodeProps> = ({
   pinRef,
   className = '',
 }) => {
+  const reducedMotion = useReducedMotion();
   const [copied, setCopied] = useState(false);
 
-  const handleCopyId = (e: React.MouseEvent) => {
+  const handleCopyId = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (sessionId) {
-      navigator.clipboard?.writeText(sessionId)?.catch?.(() => {});
+    if (!sessionId || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard?.writeText(sessionId);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
     }
   };
 
@@ -55,7 +59,7 @@ export const OrchestratorNode: React.FC<OrchestratorNodeProps> = ({
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: -20 }}
+      initial={reducedMotion ? false : { opacity: 0, x: -20 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.4, ease: 'easeOut' }}
       className={`relative select-none ${className}`}
@@ -101,7 +105,7 @@ export const OrchestratorNode: React.FC<OrchestratorNodeProps> = ({
                 </span>
                 <span className="text-slate-600">•</span>
                 <span className="text-slate-300 font-medium">
-                  {totalParallel || activeCount} Child sessions
+                  {totalParallel || activeCount} {(totalParallel || activeCount) === 1 ? 'child session' : 'child sessions'}
                 </span>
               </div>
             </div>

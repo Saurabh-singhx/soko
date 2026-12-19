@@ -206,6 +206,8 @@ export interface DiscoveredSessionSummary {
 
 export interface SwarmState {
   telemetryError?: string | null;
+  loadingSessionId?: string | null;
+  historyError?: string | null;
   lastSyncedAt?: number;
   clusters: AgentCluster[];
   stats: SwarmStats;

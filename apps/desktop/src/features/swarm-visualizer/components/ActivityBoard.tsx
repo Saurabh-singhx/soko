@@ -1,117 +1,389 @@
-import { useMemo, useState } from 'react';
-import { Activity, ArrowUpRight, Bot, CheckCircle2, ChevronDown, Folder, GitBranch, Search, Terminal } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Asterisk,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  CircleDashed,
+  CornerDownRight,
+  Folder,
+  GitBranch,
+  MessageSquare,
+  Orbit,
+  PauseCircle,
+  RefreshCw,
+  Search,
+  SquareTerminal,
+  TriangleAlert,
+  Unplug,
+} from 'lucide-react';
 import type { SwarmAgent, SwarmAgentStatus } from '../types';
 
 const providers = { antigravity: 'Antigravity', codex: 'Codex', claude: 'Claude' };
 const statuses: Record<SwarmAgentStatus, string> = {
-  working: 'Working', active: 'Active', thinking: 'Thinking', awaiting_approval: 'Needs attention',
-  retrying: 'Retrying', completed: 'Completed', idle: 'Idle',
+  working: 'Working',
+  active: 'Active',
+  thinking: 'Thinking',
+  awaiting_approval: 'Needs attention',
+  retrying: 'Retrying',
+  completed: 'Completed',
+  idle: 'Idle',
 };
-const isActive = (a: SwarmAgent) => !['completed', 'idle'].includes(a.status);
-const shortId = (id: string) => id.replace(/^(codex|claude)-/, '').slice(-8);
-const tokenLabel = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+const filters = { all: 'All', active: 'Running', attention: 'Needs attention', completed: 'Completed' };
+type Filter = keyof typeof filters;
+function category(agent: SwarmAgent) {
+  if (agent.status === 'awaiting_approval') return 'attention';
+  if (agent.status === 'completed' || agent.status === 'idle') return agent.status;
+  return 'active';
+}
+export const shortId = (id: string) => id.replace(/^(codex|claude)-/, '').slice(-8);
+export const providerName = (a: SwarmAgent) => (a.provider && providers[a.provider]) || 'CLI agent';
+const tokenFormatter = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+const taskLabel = (a: SwarmAgent) => a.taskSummary || a.task || a.name || 'Agent session';
 
-export function ActivityBoard({ agents, selectedAgentId, onSelectAgent, query, onClearSearch, isRunning, isLoading, error }: {
-  agents: SwarmAgent[]; selectedAgentId: string | null; onSelectAgent: (id: string) => void;
-  query: string; onClearSearch: () => void; isRunning: boolean; isLoading: boolean; error?: string | null;
+export function ProviderIcon({ provider }: Pick<SwarmAgent, 'provider'>) {
+  const Icon = provider === 'claude' ? Asterisk : provider === 'antigravity' ? Orbit : SquareTerminal;
+  return (
+    <span aria-hidden="true" className={`activity-provider-icon provider-${provider}`}>
+      <Icon size={19} />
+    </span>
+  );
+}
+
+export function AgentStatus({ status }: Pick<SwarmAgent, 'status'>) {
+  const Icon =
+    status === 'completed'
+      ? CheckCircle2
+      : status === 'awaiting_approval'
+        ? TriangleAlert
+        : status === 'idle'
+          ? PauseCircle
+          : status === 'retrying'
+            ? RefreshCw
+            : status === 'thinking'
+              ? CircleDashed
+              : null;
+  return (
+    <span className={`activity-status status-${status}`}>
+      {Icon ? (
+        <Icon size={13} aria-hidden="true" />
+      ) : (
+        <span className="activity-bars" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
+      {statuses[status]}
+    </span>
+  );
+}
+
+export function ActivityTimeline({
+  steps,
+  history,
+  running,
+}: {
+  steps: SwarmAgent['reasoningSteps'];
+  history?: boolean;
+  running?: boolean;
+}) {
+  return (
+    <ol className="activity-timeline">
+      {steps.map((step, index) => (
+        <li key={step.id} data-running={!!running && index === 0 && step.status === 'running'}>
+          {step.timestamp > 0 && (
+            <time>
+              {history
+                ? new Date(step.timestamp).toLocaleString()
+                : new Date(step.timestamp).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  })}
+            </time>
+          )}
+          {step.detail ? (
+            <details>
+              <summary>{step.title}</summary>
+              <p>{step.detail}</p>
+            </details>
+          ) : (
+            <span>{step.title}</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function projectRows(agents: SwarmAgent[]) {
+  const byId = new Map(agents.map((a) => [a.sessionId || a.id, a]));
+  return agents
+    .map((agent) => {
+      const chain = [agent];
+      let parentId = agent.parentSessionId;
+      while (parentId) {
+        const parent = byId.get(parentId);
+        if (!parent || chain.includes(parent)) break;
+        chain.push(parent);
+        parentId = parent.parentSessionId;
+      }
+      const path = chain.find((a) => a.workspace)?.workspace || '';
+      const name =
+        agent.workspaceName ||
+        path.split(/[\\/]/).filter(Boolean).pop() ||
+        chain.find((a) => a.workspaceName)?.workspaceName ||
+        'Unassigned project';
+      const project = path || `unassigned/${name}`;
+      const order = chain
+        .reverse()
+        .map((a) => a.sessionId || a.id)
+        .join('/');
+      const latest = agent.reasoningSteps[agent.reasoningSteps.length - 1]?.title;
+      return { agent, path, name, project, order, latest, level: chain.length - 1 };
+    })
+    .sort((a, b) => a.project.localeCompare(b.project) || a.order.localeCompare(b.order));
+}
+
+export function ActivityBoard({
+  agents,
+  selectedAgentId,
+  onSelectAgent,
+  onClearSelection,
+  query,
+  onClearSearch,
+  isRunning,
+  isLoading,
+  error,
+}: {
+  agents: SwarmAgent[];
+  selectedAgentId: string | null;
+  onSelectAgent: (id: string) => void;
+  onClearSelection: () => void;
+  query: string;
+  onClearSearch: () => void;
+  isRunning: boolean;
+  isLoading: boolean;
+  error?: string | null;
 }) {
   const [provider, setProvider] = useState('all');
-  const [status, setStatus] = useState('all');
+  const [filter, setFilter] = useState<Filter>('all');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const groups = useMemo(() => {
-    const grouped = new Map<string, { name: string; path: string; agents: SwarmAgent[] }>();
-    const search = query.toLowerCase().trim();
-    const byId = new Map(agents.map(a => [a.sessionId, a]));
-    for (const agent of agents) {
-      if (provider !== 'all' && agent.provider !== provider) continue;
-      if (status === 'active' && !isActive(agent)) continue;
-      if (status === 'attention' && agent.status !== 'awaiting_approval') continue;
-      if (status === 'completed' && agent.status !== 'completed') continue;
-      if (search && ![agent.name, agent.taskSummary, agent.provider, agent.workspace, agent.workspaceName,
-        agent.sessionId, statuses[agent.status], agent.status].some(v => v?.toLowerCase().includes(search))) continue;
-      const parent = byId.get(agent.parentSessionId || '');
-      const path = agent.workspace || parent?.workspace || '';
-      const name = agent.workspaceName || parent?.workspaceName || path.split(/[\\/]/).filter(Boolean).pop() || 'Unassigned project';
-      // Equal folder names in different locations must not merge projects.
-      const key = path || 'unknown-project';
-      if (!grouped.has(key)) grouped.set(key, { name, path, agents: [] });
-      grouped.get(key)!.agents.push(agent);
-    }
-    const lineage = (agent: SwarmAgent) => {
-      const ids = [agent.sessionId || agent.id];
-      let parent = byId.get(agent.parentSessionId || '');
-      while (parent && !ids.includes(parent.sessionId || parent.id)) {
-        ids.unshift(parent.sessionId || parent.id);
-        parent = byId.get(parent.parentSessionId || '');
-      }
-      return ids.join('/');
-    };
-    // Keep card positions steady while timestamps and statuses update.
-    for (const group of grouped.values()) group.agents.sort((a, b) => lineage(a).localeCompare(lineage(b)));
-    return [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [agents, provider, status, query]);
-  const visibleCount = groups.reduce((n, [, g]) => n + g.agents.length, 0);
-  const projects = new Set(agents.map(a => a.workspace).filter(Boolean)).size;
-  const reset = () => { setProvider('all'); setStatus('all'); onClearSearch(); };
-
-  return <div className="activity-board">
-    <div className="activity-overview">
-      <div><span className="activity-eyebrow">YOUR WORKSPACE, IN MOTION</span><h2>Every agent. One view.</h2>
-        <p>Follow independent sessions and their teams across your projects.</p></div>
-      <div className="activity-summary" aria-label="Activity totals">
-        <span><strong>{agents.filter(isActive).length}</strong> active agents</span>
-        <span><strong>{projects}</strong> {projects === 1 ? 'project' : 'projects'}</span>
+  const search = query.toLowerCase().trim();
+  const rows = useMemo(() => projectRows(agents), [agents]);
+  const matches = rows.filter(
+    ({ agent, name, path, latest }) =>
+      (provider === 'all' || agent.provider === provider) &&
+      (!search ||
+        [
+          name,
+          path,
+          latest,
+          agent.name,
+          taskLabel(agent),
+          agent.provider,
+          agent.model,
+          agent.sessionId,
+          agent.role,
+          statuses[agent.status],
+          agent.status,
+        ].some((v) => v?.toLowerCase().includes(search))),
+  );
+  const counts = { all: matches.length, active: 0, attention: 0, completed: 0, idle: 0 };
+  const groups = new Map<string, typeof rows>();
+  for (const row of matches) {
+    const key = category(row.agent);
+    counts[key]++;
+    if (filter !== 'all' && filter !== key) continue;
+    if (!groups.has(row.project)) groups.set(row.project, []);
+    groups.get(row.project)!.push(row);
+  }
+  const filtered = search || provider !== 'all' || filter !== 'all';
+  const visible = [...groups.entries()].filter(([key]) => search || !collapsed.has(key)).flatMap(([, group]) => group);
+  const selectionHidden = selectedAgentId && !visible.some((row) => row.agent.id === selectedAgentId);
+  useEffect(() => {
+    if (selectionHidden) onClearSelection();
+  }, [selectionHidden, onClearSelection]);
+  const reset = () => {
+    setProvider('all');
+    setFilter('all');
+    setCollapsed(new Set());
+    onClearSearch();
+  };
+  return (
+    <div className="activity-board">
+      <div className="activity-filters">
+        <div role="group" aria-label="Filter by agent status">
+          {(Object.keys(filters) as Filter[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              data-filter={key}
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {filters[key]}
+              <span>{counts[key]}</span>
+            </button>
+          ))}
+        </div>
+        <select aria-label="Filter by CLI provider" value={provider} onChange={(e) => setProvider(e.target.value)}>
+          <option value="all">All providers</option>
+          {Object.entries(providers).map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
       </div>
-    </div>
-    <div className="activity-filters">
-      <div className="activity-provider-filters" role="group" aria-label="Filter by CLI provider">
-        {(['all', 'antigravity', 'codex', 'claude'] as const).map(p => <button key={p} type="button"
-          aria-pressed={provider === p} onClick={() => setProvider(p)} className={provider === p ? 'is-selected' : ''}>
-          {p !== 'all' && <i className={`provider-dot provider-${p}`} />}
-          {p === 'all' ? 'All agents' : providers[p]}<span>{p === 'all' ? agents.length : agents.filter(a => a.provider === p).length}</span>
-        </button>)}
+      <div className="activity-projects">
+        {[...groups].map(([key, group]) => {
+          const { name, path } = group[0];
+          const open = !!search || !collapsed.has(key);
+          return (
+            <section className="activity-project" key={key}>
+              <button
+                type="button"
+                className="activity-project-heading"
+                aria-expanded={open}
+                disabled={!!search}
+                onClick={() =>
+                  setCollapsed((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(key)) next.delete(key);
+                    else next.add(key);
+                    return next;
+                  })
+                }
+              >
+                <ChevronDown size={14} />
+                <Folder size={16} />
+                <strong title={name}>{name}</strong>
+                <span title={path}>{path}</span>
+                <small>
+                  {group.length} {group.length === 1 ? 'agent' : 'agents'}
+                </small>
+              </button>
+              {open && (
+                <div className="activity-rows">
+                  {group.map(({ agent, latest, level }) => {
+                    const title = taskLabel(agent);
+                    const action = latest && latest !== title ? latest : undefined;
+                    return (
+                      <button
+                        type="button"
+                        key={agent.id}
+                        className="activity-agent-card"
+                        data-agent={agent.id}
+                        style={{ paddingInlineStart: 14 + Math.min(level, 3) * 18 }}
+                        aria-pressed={selectedAgentId === agent.id}
+                        onClick={() => onSelectAgent(agent.id)}
+                      >
+                        {level > 0 && <CornerDownRight size={14} className="activity-branch" aria-hidden="true" />}
+                        <ProviderIcon provider={agent.provider} />
+                        <span className="activity-description">
+                          <span className="activity-row-meta">
+                            <strong>{providerName(agent)}</strong>
+                            {agent.isSubagent && (
+                              <span title={agent.parentSessionId ? 'Parent ' + agent.parentSessionId : undefined}>
+                                <GitBranch size={11} />
+                                Worker
+                              </span>
+                            )}
+                            <code title={agent.sessionId || agent.id}>{shortId(agent.sessionId || agent.id)}</code>
+                          </span>
+                          <span className="activity-task" title={title}>
+                            {title}
+                          </span>
+                          {action && (
+                            <span className="activity-action" key={action} title={action}>
+                              {action}
+                            </span>
+                          )}
+                        </span>
+                        <span className="activity-row-stats">
+                          <AgentStatus status={agent.status} />
+                          <span className="activity-usage">
+                            {!!agent.totalTurns && (
+                              <span title="Turns">
+                                <MessageSquare size={11} />
+                                {agent.totalTurns}
+                              </span>
+                            )}
+                            {agent.totalTokens > 0 && (
+                              <span title={agent.totalTokens.toLocaleString() + ' tokens'}>
+                                {tokenFormatter.format(agent.totalTokens)} tokens
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                        <ChevronRight className="activity-arrow" size={15} aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })}
+        {!groups.size && (
+          <div className="activity-empty" role="status">
+            <div className="activity-empty-icon">
+              {filtered ? (
+                <Search size={25} />
+              ) : error ? (
+                <Unplug size={25} />
+              ) : !isRunning ? (
+                <PauseCircle size={25} />
+              ) : (
+                Object.keys(providers).map((id) => <ProviderIcon key={id} provider={id as SwarmAgent['provider']} />)
+              )}
+            </div>
+            <h3>
+              {filtered
+                ? 'No matching agents'
+                : error
+                  ? 'Waiting for the bridge'
+                  : !isRunning
+                    ? 'Monitoring paused'
+                    : isLoading
+                      ? 'Looking for agents…'
+                      : 'No agents running'}
+            </h3>
+            <p>
+              {filtered
+                ? 'Try another project, session ID or status.'
+                : error
+                  ? 'Activity will appear when the local bridge reconnects.'
+                  : !isRunning
+                    ? 'Resume monitoring to see new sessions.'
+                    : isLoading
+                      ? 'Checking local sessions.'
+                      : 'Start a task in Codex, Claude or Antigravity to follow it here. Open History to review earlier sessions.'}
+            </p>
+            {filtered && (
+              <button type="button" onClick={reset}>
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      <select aria-label="Filter by agent status" value={status} onChange={e => setStatus(e.target.value)}>
-        <option value="all">All statuses</option><option value="active">Active</option>
-        <option value="attention">Needs attention</option><option value="completed">Completed</option>
-      </select>
+      <footer className="activity-board-footer">
+        <span>
+          {!isRunning
+            ? 'Updates paused'
+            : error
+              ? 'Connection interrupted'
+              : isLoading
+                ? 'Connecting…'
+                : 'Live updates'}
+        </span>
+        <span>
+          {visible.length} of {agents.length} {agents.length === 1 ? 'agent' : 'agents'} shown
+        </span>
+      </footer>
     </div>
-    <div className="activity-projects">
-      {groups.map(([key, group]) => <section className="activity-project" key={key}>
-        <button type="button" className="activity-project-heading" aria-expanded={!collapsed.has(key)} onClick={() => setCollapsed(prev => {
-          const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next;
-        })}>
-          <span className="activity-folder"><Folder size={17} /></span>
-          <span className="activity-project-name"><strong>{group.name}</strong><small title={group.path}>{group.path || 'Project path unavailable'}</small></span>
-          <span className="activity-project-count">{group.agents.length} {group.agents.length === 1 ? 'agent' : 'agents'}</span>
-          <ChevronDown size={15} style={{ transform: collapsed.has(key) ? 'rotate(-90deg)' : undefined }} />
-        </button>
-        {!collapsed.has(key) && <div className="activity-card-grid">
-          {group.agents.map(agent => <button type="button" key={agent.id} className={`activity-agent-card ${selectedAgentId === agent.id ? 'is-selected' : ''}`}
-            data-provider={agent.provider || 'unknown'} aria-pressed={selectedAgentId === agent.id}
-            aria-label={`Inspect ${agent.provider ? providers[agent.provider] : 'agent'}: ${agent.taskSummary || agent.name}`}
-            onClick={() => onSelectAgent(agent.id)}>
-            <div className="activity-card-top"><span className={`activity-provider-icon provider-${agent.provider}`}><Terminal size={16} /></span>
-              <span className="activity-provider-name">{agent.provider ? providers[agent.provider] : 'CLI agent'}</span>
-              <span className={`activity-status status-${agent.status}`}><i />{statuses[agent.status]}</span></div>
-            <h3>{agent.taskSummary || agent.task || agent.name || 'Agent session'}</h3>
-            <div className="activity-card-detail">{agent.status === 'completed' ? <CheckCircle2 size={13} /> : <Activity size={13} />}
-              <span>{agent.reasoningSteps[agent.reasoningSteps.length - 1]?.title || (agent.status === 'completed' ? 'Session completed' : 'Waiting for the next update')}</span></div>
-            <div className="activity-card-footer"><span title={agent.sessionId}><Bot size={12} />{shortId(agent.sessionId || agent.id)}</span>
-              {agent.isSubagent ? <span title={agent.parentSessionId ? `Parent session: ${agent.parentSessionId}` : 'Parent session unavailable'}><GitBranch size={12} />{agent.parentSessionId ? `↳ ${shortId(agent.parentSessionId)}` : 'Worker'}</span> : <span>Primary agent</span>}
-              {agent.totalTokens > 0 && <span>{tokenLabel(agent.totalTokens)} tokens</span>}
-              <ArrowUpRight size={14} className="activity-card-arrow" /></div>
-          </button>)}
-        </div>}
-      </section>)}
-      {!visibleCount && <div className="activity-empty" role="status">
-        <div className="activity-empty-icon">{agents.length ? <Search size={26} /> : <Bot size={30} />}</div>
-        <h3>{agents.length ? 'No agents match these filters' : error ? 'Waiting for the bridge' : isLoading ? 'Discovering your agents…' : !isRunning ? 'Monitoring is paused' : 'Ready when your agents are'}</h3>
-        <p>{agents.length ? 'Try another provider, status, project name, or session ID.' : error ? 'Activity will appear when the local bridge reconnects.' : 'Start a session in Antigravity, Codex, or Claude. Active sessions and their workers appear here automatically.'}</p>
-        {agents.length > 0 ? <button type="button" onClick={reset}>Clear filters</button> : <div className="activity-empty-providers">{Object.entries(providers).map(([id, label]) => <span key={id}><i className={`provider-dot provider-${id}`} />{label}</span>)}</div>}
-      </div>}
-    </div>
-    <footer className="activity-board-footer"><span className={isRunning && !error ? 'activity-live-dot' : ''} />
-      {error ? 'Connection interrupted' : isRunning ? 'Updates automatically' : 'Updates paused'}<span> {visibleCount} of {agents.length} agents</span></footer>
-  </div>;
+  );
 }

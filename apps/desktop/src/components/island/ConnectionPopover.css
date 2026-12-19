@@ -91,9 +91,10 @@
   background: radial-gradient(circle at 84% 44%, #63efc018, transparent 52%), #ffffff08;
   border: 1px solid #ffffff14;
   border-radius: 16px;
-  padding: 14px 16px;
+  padding: 6px 12px;
 }
 
+.hub-page:has(.hub-usage) { gap: 9px }
 .hub-usage:hover { border-color: #63efc060; }
 
 .hub-footer {
@@ -134,3 +135,41 @@
   .soko-hub * { transition: none !important; animation: none !important; }
   .soko-hub button:active { transform: none; }
 }
+
+.hub-sessions-heading, .hub-sessions-heading button, .hub-session-heading,
+.hub-session-meta, .hub-session-status, .hub-session-focus, .hub-media {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hub-sessions-heading { justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 5px }
+.hub-sessions-heading button { padding: 4px 6px; font-size: 11px; font-weight: 500; color: var(--mint); border-radius: 7px }
+.hub-sessions-heading button:hover { background: #63efc014 }
+.hub-sessions { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr) }
+.hub-session, .hub-media {
+  border: 1px solid #ffffff16;
+  background-color: #ffffff06;
+  border-radius: 13px;
+  padding: 7px 11px;
+  text-align: left;
+}
+.hub-session { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px }
+.hub-session:enabled:hover { background-color: #ffffff10; border-color: #ffffff35 }
+.hub-session[data-focused="true"] { background-color: #63efc00c; border-color: #63efc050 }
+.hub-session:disabled { cursor: default }
+.hub-session-heading { font-size: 11px; line-height: 15px; color: #b5bcc9 }
+.hub-session-heading strong { flex-shrink: 0; max-width: 40%; font-size: 12px }
+.hub-session-status { flex: none; text-transform: capitalize; margin-left: auto; font-size: 10px }
+.hub-session-status i { width: 5px; height: 5px; border-radius: 50%; background: currentColor }
+.hub-session[data-status="working"] .hub-session-status { color: var(--mint) }
+.hub-session[data-status="thinking"] .hub-session-status { color: #cbbeff }
+.hub-session[data-status="waiting"] .hub-session-status { color: #ffd08a }
+.hub-session-detail { font-size: 12px; color: #edf1f5; line-height: 16px }
+.hub-session-meta { color: #a6afbe; font-size: 10px; line-height: 13px; font-variant-numeric: tabular-nums }
+.hub-session-meta:empty { display: none }
+.hub-session-focus { color: var(--mint); margin-left: auto; font-weight: 600 }
+.hub-media { min-width: 0; font-size: 11px; gap: 3px }
+.hub-media button { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center }
+.hub-media button:hover { background: #ffffff19 }
+.hub-media button[data-control="pause"] { background: var(--mint); color: #091c14 }
+.hub-media button:disabled { opacity: .55 }

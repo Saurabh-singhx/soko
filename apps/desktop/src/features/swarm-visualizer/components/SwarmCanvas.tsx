@@ -297,7 +297,7 @@ export const SwarmCanvas: React.FC<SwarmCanvasProps> = ({
     >
       {/* SVG Canvas Overlay for Connection Curves & Pulse Dots */}
       <svg
-        className="absolute top-0 left-0 pointer-events-none z-10"
+        className="hidden xl:block absolute top-0 left-0 pointer-events-none z-10"
         width={svgDimensions.width}
         height={svgDimensions.height}
         style={{ minWidth: '100%', minHeight: '100%' }}
